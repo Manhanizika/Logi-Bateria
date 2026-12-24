@@ -1,5 +1,18 @@
 # Histórico de versões — Logi Bateria
 
+## 2.12 — Instalador: desinstalação, atualização e início automático
+
+### Instalador e desinstalador
+- O instalador registra a pasta escolhida em `HKCU\Software\LogiBateria` (`InstallDir` e `Version`). O `desinstalar.bat` usa essa pasta para apagar o programa mesmo quando a instalação foi feita fora do caminho padrão, remove a chave de registro e só apaga a pasta se ela ficar vazia.
+- O `atualizar.bat` lê a pasta registrada: mostra a versão realmente instalada e já sugere o destino certo ao chamar o instalador (`--destino`).
+- Desmarcar **Iniciar com o Windows** (ou usar `--sem-autostart`) agora **remove** a chave `LogiBateria` da inicialização automática em vez de deixá-la ligada; o resumo final informa "início com o Windows desativado". Se a chave existente for de outro caminho, o assistente avisa que marcar substitui e desmarcar desliga.
+- A tela de boas-vindas do assistente confere a versão instalada na pasta escolhida (`--destino`), não só no caminho padrão.
+- `autostart_enabled()` no app compara os caminhos normalizados (sem diferenciar maiúsculas/minúsculas nem barras), evitando mostrar "desligado" para uma inicialização ativa.
+
+### Testes e versão
+- Testes novos em `tests/test_v212_features.py` cobrindo a comparação normalizada do início automático.
+- Versão 2.12 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.12.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.11 — Correção do início automático com o Windows
 
 ### Início automático

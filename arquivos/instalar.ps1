@@ -283,7 +283,7 @@ if ($script:Cli.Destino) {
     $defaultDest = [Environment]::ExpandEnvironmentVariables([string]$script:Cli.Destino)
 }
 $autoState = Get-LogiAutostartState
-$autoDefault = (-not $autoState.Exists) -or $autoState.IsPythonApp
+$autoDefault = $true
 if ($script:Cli.SemAutostart) { $autoDefault = $false }
 
 $script:state = @{
@@ -500,7 +500,7 @@ function New-WizardOptionsPage {
     $chkAutostart = New-UiCheck $card 'Iniciar com o Windows' ([bool]$script:autoDefault) 18 90 640
     $autoHint = 'Abre o Logi Bateria automaticamente ao entrar no Windows.'
     if ($autoState.Exists -and -not $autoState.IsPythonApp) {
-        $autoHint = 'Já existe uma inicialização automática do Logi Bateria; marcar substitui pelo caminho novo.'
+        $autoHint = 'Já existe uma inicialização automática do Logi Bateria; marcar substitui pelo caminho novo, desmarcar desliga.'
     }
     [void](New-UiLabel $card $autoHint 8.5 'Regular' 'Muted' 46 113 640 18)
     $chkLaunch = New-UiCheck $card 'Abrir o Logi Bateria ao concluir' (-not $script:Cli.NoLaunch) 18 138 640
@@ -668,7 +668,10 @@ function Get-NormalizedDest([string]$Raw) {
 function Update-InstalledInfo {
     $val = $script:state.InstalledVal
     if (-not $val) { return }
-    $appDir = Join-Path $env:LOCALAPPDATA 'LogiBateria\app'
+    $dest = $null
+    if ($script:state.DestBox) { $dest = Get-NormalizedDest $script:state.DestBox.Text }
+    if (-not $dest) { $dest = Join-Path $env:LOCALAPPDATA 'LogiBateria' }
+    $appDir = Join-Path $dest 'app'
     $ver = Get-LogiInstalledVersion -AppDir $appDir
     if ($ver) {
         $script:state.Installed = $ver
@@ -1014,7 +1017,7 @@ function Show-WizardFinish {
         $launched = [bool](Get-WizardRes $r 'launched' $false)
         $parts = @()
         if ($shortcut) { $parts += 'Atalho no Menu Iniciar criado' } else { $parts += 'Sem atalho no Menu Iniciar' }
-        if ($autostart) { $parts += 'início com o Windows ativado' } else { $parts += 'início com o Windows não alterado' }
+        if ($autostart) { $parts += 'início com o Windows ativado' } else { $parts += 'início com o Windows desativado' }
         $rows[0].Text = $dest
         $rows[1].Text = ($parts -join ' · ')
         if ($backup) {

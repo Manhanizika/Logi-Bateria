@@ -12,7 +12,7 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 ## Baixar e instalar
 
-1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.11.rar`).
+1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.12.rar`).
 2. Extraia o RAR. A pasta principal traz só `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\`.
 3. Dê duplo clique em **`instalar.bat`** — abre um assistente gráfico com escolha da pasta de instalação, atalho no Menu Iniciar, iniciar com o Windows e abrir ao concluir. Ele instala o Python 3.13 e as bibliotecas necessárias (precisa de internet na instalação; usa `winget`/`pip`) e preserva suas preferências com backup automático.
    - Sem interface: `instalar.bat --console` (modo console em 7 passos).
@@ -63,7 +63,7 @@ Requisitos: Windows 10/11 64 bits e **Python 3.13** (o `hidapi` ainda não tem p
 ```powershell
 cd arquivos
 python -m pip install -r requirements.txt
-python -X utf8 -m unittest discover -s tests -v      # 69 testes
+python -X utf8 -m unittest discover -s tests -v      # 72 testes
 python -X utf8 logi_bateria.py                       # roda a partir do código
 ```
 
@@ -73,6 +73,6 @@ Os `.ps1` do instalador precisam ficar em **UTF-8 com BOM** (o Windows PowerShel
 
 ## Versão
 
-Atual: **2.11** — corrige o início automático com o Windows (a opção do menu agora aponta para `logi_bateria.py`); mantém as configurações redesenhadas e o instalador com assistente gráfico da 2.10. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
+Atual: **2.12** — instalador registra a pasta escolhida (desinstalação e atualização funcionam em pasta personalizada), desmarcar "Iniciar com o Windows" desliga de verdade e o app compara o caminho do autostart de forma normalizada. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
 
 Sem garantia. Use por sua conta e risco.

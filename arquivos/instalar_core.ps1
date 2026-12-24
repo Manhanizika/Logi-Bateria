@@ -4,7 +4,7 @@
 $script:LogiModules = @('logi_core.py', 'logi_hidpp.py', 'logi_ble.py', 'logi_hyperx.py',
     'logi_8bitdo.py', 'logi_mice.py', 'logi_hidstd.py', 'logi_extra.py', 'logi_compat.py',
     'logi_ui.py')
-$script:LogiVersion = '2.11'
+$script:LogiVersion = '2.12'
 $script:LogiTotalSteps = 7
 $script:LogLines = New-Object System.Collections.ArrayList
 $script:ProgFile = $null
@@ -139,6 +139,19 @@ function Get-LogiAutostartState {
         $isPy = $lower.Contains('logi_bateria.py') -or $lower.Contains('logi_ui.py')
     }
     return @{ Exists = $true; Value = [string]$v; IsPythonApp = [bool]$isPy }
+}
+
+
+function Set-LogiInstallInfo {
+    param([string]$InstallDir)
+    $key = 'HKCU:\Software\LogiBateria'
+    try {
+        if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+        Set-ItemProperty -Path $key -Name InstallDir -Value ([string]$InstallDir) -ErrorAction Stop
+        Set-ItemProperty -Path $key -Name Version -Value ([string]$script:LogiVersion) -ErrorAction Stop
+    } catch {
+        Add-LogiLog ('  AVISO: não consegui registrar a pasta da instalação: ' + $_.Exception.Message)
+    }
 }
 
 
@@ -421,7 +434,17 @@ function Install-LogiLinks {
             throw ("Não foi possível configurar a inicialização com o Windows: " + $_.Exception.Message)
         }
     } else {
-        Add-LogiLog '  Inicialização com o Windows não foi alterada.'
+        $state = Get-LogiAutostartState
+        if ($state.Exists) {
+            try {
+                Remove-ItemProperty -Path $runKey -Name LogiBateria -ErrorAction Stop
+                Add-LogiLog '  Inicialização com o Windows desativada.'
+            } catch {
+                throw ("Não foi possível desativar a inicialização com o Windows: " + $_.Exception.Message)
+            }
+        } else {
+            Add-LogiLog '  Inicialização com o Windows não configurada.'
+        }
     }
     return $pyw
 }
@@ -465,6 +488,7 @@ function Invoke-LogiInstall {
         if ($Options.ContainsKey('Launch')) { $launch = [bool]$Options.Launch }
     }
     $pyw = Install-LogiLinks -AppDir $appDir -Python $py -Shortcut $shortcut -Autostart $autostart -Step 6
+    Set-LogiInstallInfo -InstallDir $dest
     Start-LogiStep 7 'Concluindo...'
     $launched = $false
     if ($launch) {
@@ -516,17 +540,16 @@ function Invoke-LogiConsoleInstaller {
     $shortcut = -not $CliArgs.SemAtalho
     $launch = -not $CliArgs.NoLaunch
     $autoState = Get-LogiAutostartState
-    $autoDefault = (-not $autoState.Exists) -or $autoState.IsPythonApp
+    $autoDefault = -not $CliArgs.SemAutostart
     $autostart = $autoDefault
-    if ($CliArgs.SemAutostart) { $autostart = $false }
     if (-not $CliArgs.Yes) {
         $ans = Read-Host ("Pasta de instalação [{0}]" -f $dest)
         if ($ans -and $ans.Trim()) { $dest = $ans.Trim().Trim('"') }
         if (-not $CliArgs.SemAtalho) { $shortcut = Read-LogiSimNao 'Criar atalho no Menu Iniciar?' $true }
         if (-not $CliArgs.SemAutostart) {
             if ($autoState.Exists -and -not $autoState.IsPythonApp) {
-                Write-Host '  (Já existe um Logi Bateria configurado para iniciar com o Windows por outro caminho;'
-                Write-Host '   responda S para substituir pelo novo ou N para manter como está.)'
+                Write-Host '  (Já existe uma inicialização automática do Logi Bateria;'
+                Write-Host '   responda S para substituir pelo caminho novo ou N para desativá-la.)'
             }
             $autostart = Read-LogiSimNao 'Iniciar o Logi Bateria junto com o Windows?' $autoDefault
         }

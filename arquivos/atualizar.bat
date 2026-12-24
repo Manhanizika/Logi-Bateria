@@ -3,7 +3,10 @@ setlocal EnableExtensions
 title Atualizar - Logi Bateria
 cd /d "%~dp0"
 
-set "APPDIR=%LOCALAPPDATA%\LogiBateria\app"
+set "INSTALL_DIR="
+for /f "tokens=2,*" %%a in ('reg query "HKCU\Software\LogiBateria" /v InstallDir 2^>nul ^| findstr /i "InstallDir"') do set "INSTALL_DIR=%%b"
+if not defined INSTALL_DIR set "INSTALL_DIR=%LOCALAPPDATA%\LogiBateria"
+set "APPDIR=%INSTALL_DIR%\app"
 set "DATADIR=%APPDATA%\LogiBateria"
 set "ALVO_PADRAO=%LOCALAPPDATA%\LogiBateria\LogiBateria.exe"
 set "RC=0"
@@ -43,13 +46,13 @@ echo.
 echo O instalador confere os arquivos, preserva suas preferencias com copia de
 echo seguranca e, se o Logi Bateria estiver aberto, pergunta se pode fecha-lo.
 echo.
-call "%LAUNCHER%" --console --no-pause
+call "%LAUNCHER%" --console --no-pause --destino "%INSTALL_DIR%"
 set "RC=%errorlevel%"
 goto fim
 
 :python_ps1
 if not exist "instalar.ps1" goto python_sem
-powershell -NoProfile -ExecutionPolicy Bypass -File "instalar.ps1" --console --no-pause
+powershell -NoProfile -ExecutionPolicy Bypass -File "instalar.ps1" --console --no-pause --destino "%INSTALL_DIR%"
 set "RC=%errorlevel%"
 goto fim
 

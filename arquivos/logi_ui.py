@@ -442,13 +442,24 @@ def _autostart_command():
     return f'"{exe}" "{main_script}"'
 
 
+def _autostart_tokens(text):
+    """Separa o comando do registro em caminhos normalizados para comparação."""
+    text = str(text or "")
+    parts = re.findall(r'"([^"]+)"', text)
+    if not parts and text.strip():
+        parts = [text.strip()]
+    return [os.path.normcase(os.path.normpath(p.strip().replace("\\", "/"))).lower()
+            for p in parts if p.strip()]
+
+
 def autostart_enabled():
     if not IS_WIN:
         return False
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            return winreg.QueryValueEx(k, RUN_NAME)[0] == _autostart_command()
+            value = winreg.QueryValueEx(k, RUN_NAME)[0]
+            return _autostart_tokens(value) == _autostart_tokens(_autostart_command())
     except OSError:
         return False
 
