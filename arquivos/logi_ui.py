@@ -436,7 +436,10 @@ def _autostart_command():
         pyw = exe[:-len("python.exe")] + "pythonw.exe"
         if os.path.exists(pyw):
             exe = pyw
-    return f'"{exe}" "{os.path.abspath(__file__)}"'
+    # Ponto de entrada principal, não o módulo atual (__file__ é logi_ui.py):
+    # o Windows precisa iniciar logi_bateria.py para o app abrir de fato.
+    main_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logi_bateria.py")
+    return f'"{exe}" "{main_script}"'
 
 
 def autostart_enabled():

@@ -18,6 +18,10 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 > **Aviso do Windows na primeira vez:** como o programa não tem assinatura digital paga, o SmartScreen pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**. Alguns antivírus também reclamam de programas feitos com PyInstaller (falso alarme comum). O código-fonte está disponível para quem quiser conferir.
 
+### Novidades da versão 2.11
+
+- **Início com o Windows corrigido:** a opção **Iniciar com o Windows** do menu gravava o caminho errado (`logi_ui.py`, um módulo interno que não abre o programa) e por isso o Logi Bateria não abria ao ligar o PC. Agora ela aponta para `logi_bateria.py`, o ponto de entrada correto, e mostra o estado ligado/desligado certo. Quem já estava na 2.10 deve atualizar e desligar e ligar a opção uma vez no menu (ou reinstalar com a opção marcada) para regravar o caminho.
+
 ### Novidades da versão 2.10
 
 - **Configurações redesenhadas:** a janela *Configurações...* agora tem navegação lateral em cinco páginas (*Aparência*, *Avisos*, *Atalhos*, *Preferências* e *Sobre*), acompanha o tema claro/escuro do Windows e usa cartões, interruptores, seletor segmentado, ajuste passo a passo e paleta de cores próprios. A pré-visualização do widget fica ao vivo sobre uma faixa que imita a barra de tarefas; há **Testar aviso**, captura de atalho pelo teclado e importar/exportar preferências sem sair da janela.
@@ -282,8 +286,8 @@ As preferências ficam em `%APPDATA%\LogiBateria` e continuam valendo em qualque
 
 **Passo a passo:**
 
-1. Antes de compilar, rode `executar_testes.bat` (ou `python -X utf8 -m unittest discover -s tests -v`): ele compila todos os módulos com `py_compile` e executa os testes de lógica, fixtures de protocolo e recursos das versões 2.8 a 2.10.
-2. Confira a versão em `logi_core.py` (`APP_VERSION`), em `instalar_core.ps1` (`$script:LogiVersion`) e em `versao_info.txt` (`filevers`/`prodvers` e `FileVersion`/`ProductVersion`, no formato `2.10.0.0`).
+1. Antes de compilar, rode `executar_testes.bat` (ou `python -X utf8 -m unittest discover -s tests -v`): ele compila todos os módulos com `py_compile` e executa os testes de lógica, fixtures de protocolo e recursos das versões 2.8 a 2.11.
+2. Confira a versão em `logi_core.py` (`APP_VERSION`), em `instalar_core.ps1` (`$script:LogiVersion`) e em `versao_info.txt` (`filevers`/`prodvers` e `FileVersion`/`ProductVersion`, no formato `2.11.0.0`).
 3. **Feche o Logi Bateria** (clique no widget → *Sair*, ou encerre o `LogiBateria.exe` no Gerenciador de Tarefas): com o executável em uso, o PyInstaller não consegue substituir `dist\LogiBateria.exe` (erro de permissão).
 4. Dê duplo clique em `compilar_exe.bat`. Ele instala/atualiza o PyInstaller e as dependências, gera `dist\LogiBateria.exe` com `--onefile --noconsole --icon icone.ico --version-file versao_info.txt --hidden-import pystray._win32` e grava o SHA-256 em `dist\LogiBateria.exe.sha256`. O comando manual equivalente está em `LogiBateria.spec` / `.github\workflows\ci.yml`:
    `python -m PyInstaller --noconfirm --clean --onefile --noconsole --name LogiBateria --icon icone.ico --version-file versao_info.txt --hidden-import pystray._win32 logi_bateria.py`

@@ -1,8 +1,8 @@
 # Arquivo de recursos de versão lido pelo PyInstaller (compilar_exe.bat)
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 10, 0, 0),
-    prodvers=(2, 10, 0, 0),
+    filevers=(2, 11, 0, 0),
+    prodvers=(2, 11, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -17,11 +17,11 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'Logi Bateria'),
           StringStruct('FileDescription', 'Logi Bateria - bateria dos periféricos na barra de tarefas'),
-          StringStruct('FileVersion', '2.10.0.0'),
+          StringStruct('FileVersion', '2.11.0.0'),
           StringStruct('InternalName', 'LogiBateria'),
           StringStruct('OriginalFilename', 'LogiBateria.exe'),
           StringStruct('ProductName', 'Logi Bateria'),
-          StringStruct('ProductVersion', '2.10.0.0')
+          StringStruct('ProductVersion', '2.11.0.0')
         ]
       )
     ]),

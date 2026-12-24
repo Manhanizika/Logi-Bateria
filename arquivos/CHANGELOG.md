@@ -1,5 +1,13 @@
 # Histórico de versões — Logi Bateria
 
+## 2.11 — Correção do início automático com o Windows
+
+### Início automático
+- **Corrigido o "Iniciar com o Windows" no menu do widget:** `_autostart_command()` em `logi_ui.py` gravava o caminho de `logi_ui.py` (módulo interno, que não abre o programa) em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; agora grava `logi_bateria.py`, o ponto de entrada real. O menu também passa a mostrar corretamente o estado ligado/desligado.
+- **Quem já tinha o valor errado:** o instalador (`instalar_core.ps1`) reconhece a chave antiga apontando para `logi_ui.py` como inicialização do Logi Bateria e, ao atualizar com a opção marcada, regrava o caminho certo. Pelo menu do app, basta desligar e ligar **Iniciar com o Windows** depois de atualizar.
+- Testes novos em `tests/test_v211_features.py` cobrindo o comando gerado (Python e `.exe`) e a gravação/leitura no registro do Windows.
+- Versão 2.11 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.11.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.10 — Configurações redesenhadas e instalador com assistente
 
 ### Configurações (janela nova)

@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "2.10"
+APP_VERSION = "2.11"
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)          # True quando roda como .exe (PyInstaller)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

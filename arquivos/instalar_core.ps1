@@ -4,7 +4,7 @@
 $script:LogiModules = @('logi_core.py', 'logi_hidpp.py', 'logi_ble.py', 'logi_hyperx.py',
     'logi_8bitdo.py', 'logi_mice.py', 'logi_hidstd.py', 'logi_extra.py', 'logi_compat.py',
     'logi_ui.py')
-$script:LogiVersion = '2.10'
+$script:LogiVersion = '2.11'
 $script:LogiTotalSteps = 7
 $script:LogLines = New-Object System.Collections.ArrayList
 $script:ProgFile = $null
@@ -132,7 +132,12 @@ function Get-LogiAutostartState {
         return @{ Exists = $false; Value = ''; IsPythonApp = $false }
     }
     $isPy = $false
-    if ($v) { $isPy = ([string]$v).ToLowerInvariant().Contains('logi_bateria.py') }
+    if ($v) {
+        $lower = ([string]$v).ToLowerInvariant()
+        # logi_ui.py é o valor errado gravado por versões até a 2.10: conta como
+        # inicialização do app para a atualização regravar o caminho certo.
+        $isPy = $lower.Contains('logi_bateria.py') -or $lower.Contains('logi_ui.py')
+    }
     return @{ Exists = $true; Value = [string]$v; IsPythonApp = [bool]$isPy }
 }
 

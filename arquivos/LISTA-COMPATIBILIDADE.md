@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.10).
+Atualizada a cada etapa (versão do programa: 2.11).
+
+> **Nota da 2.11:** esta versão corrigiu apenas o início automático com o Windows (a opção do menu agora grava `logi_bateria.py` em vez de `logi_ui.py`); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 
 > **Nota da 2.10:** esta versão mexeu só na interface: a janela de configurações foi redesenhada (navegação lateral, tema claro/escuro, pré-visualização ao vivo) e o instalador ganhou um assistente gráfico (com o modo console mantido em `instalar.bat --console`). Nenhum protocolo, leitor ou aparelho mudou nesta etapa; vale o que está registrado abaixo.
 
