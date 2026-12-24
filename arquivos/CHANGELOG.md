@@ -1,0 +1,101 @@
+# Histórico de versões — Logi Bateria
+
+## 2.10 — Configurações redesenhadas e instalador com assistente
+
+### Configurações (janela nova)
+- Janela **Configurações...** redesenhada em `logi_ui.py`: navegação lateral em cinco páginas (*Aparência*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro conforme o Windows (`AppsUseLightTheme`), ícones do Segoe MDL2 Assets, cartões com bordas sutis e layout DPI-aware.
+- **Aparência** com pré-visualização ao vivo do widget (modo compacto, tamanho, cores, ordenação, intervalo) sobre uma faixa que imita a barra de tarefas (escura ou clara conforme o tema do Windows) e controles próprios (interruptores, seletor segmentado, passo a passo para intervalo e limite, seletor de cores).
+- **Avisos** com estilo das notificações, silenciar tudo, limite geral e por aparelho e **Testar aviso**; **Atalhos** com captura da combinação pelo teclado (`Esc` cancela); **Preferências** com exportar/importar preferências na própria janela e abrir a pasta de dados; **Sobre** com a descrição do programa e o botão *Gerar relatório* de compatibilidade.
+- Rodapé com estado **Salvo ✓**; `Esc` fecha a janela e a roda do mouse rola a página (barra de rolagem fina própria).
+- `SettingsWindow.close()` limpa imagens e referências antes de fechar, evitando erros do Pillow ao destruir a janela.
+
+### Instalador com assistente gráfico
+- `instalar.ps1` (novo) abre um **assistente WinForms** (760×560) em cinco telas — boas-vindas, opções, progresso, conclusão e erro — com tema claro/escuro, ícone do programa, barra de título escura no Windows 11 e botões *Voltar*, *Continuar*, *Instalar*, *Concluir*.
+- Tela de opções: pasta de instalação (**Escolher...**), atalho no Menu Iniciar, iniciar com o Windows (respeita uma chave `Run` existente de outro caminho) e abrir ao concluir; informa se já existe instalação na pasta escolhida e qual versão será atualizada; se o Logi Bateria estiver aberto, oferece **Fechar agora** antes de instalar; valida pasta relativa, raiz de unidade e pasta que contém o próprio instalador.
+- A instalação roda em processo separado (`-Worker -JobFile`) com progresso em JSON: barra de progresso, percentual, etapa atual e registro ao vivo; a janela não pode ser fechada no meio; a tela final mostra destino, atalhos, cópia das preferências, registro e próximo passo; erros mostram a mensagem e o caminho do registro.
+- `instalar_core.ps1` (novo) concentra a lógica usada pelo assistente e pelo console: conferência SHA-256 (`SHA256SUMS.txt`), Python 3.13 e bibliotecas (`winget`/`pip`), preservação e backup das preferências (3 backups), cópia conferida por hash, atalho no Menu Iniciar, remoção do atalho antigo da pasta Inicializar e chave `Run` (HKCU).
+- `instalar.bat` virou lançador: dois cliques abrem o assistente sem deixar janela preta; `instalar.bat --console` mantém o modo console em 7 passos (usado pelo `atualizar.bat`, com `--no-pause`). Opções para os dois modos: `--yes`, `--destino <pasta>`, `--no-launch`, `--sem-atalho`, `--sem-autostart`, `--sem-deps`, `--no-pause`.
+- Registro da instalação em `%LOCALAPPDATA%\LogiBateria\instalacao.log` (fora da pasta de instalação); erros também são anotados nele.
+- Opções de teste do assistente: `--auto` (percorre as telas e fecha sozinho) e `--snap-dir <pasta>` (capturas de tela), além de `LOGI_INSTALLER_THEME=light|dark`.
+
+### Versão e documentação
+- Versão 2.10 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.10.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+- **Pacote e projeto organizados:** no RAR de distribuição e na pasta do projeto a pasta principal traz apenas `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\` (instalador, módulos, `dist\LogiBateria.exe`, `atualizar.bat`, documentação e arquivos de build/testes; no projeto, `.github\` fica oculta na raiz e os RARs gerados ficam em `arquivos\pacotes\`). O `instalar.bat` da pasta principal procura o `instalar.ps1` na própria pasta e depois em `arquivos\`; o `atualizar.bat`, quando está em `arquivos\`, usa o `instalar.bat` da pasta acima.
+- **Clique no quadradinho das opções:** o clique no ícone da caixa de seleção do assistente (`Criar atalho no Menu Iniciar`, `Iniciar com o Windows` e `Abrir o Logi Bateria ao concluir`) usava a variável do botão fora de escopo e gerava erro; agora usa `.GetNewClosure()` e alterna marcar/desmarcar também pelo quadradinho.
+
+## 2.9 — Mais aparelhos, robustez, configurações e instalador
+
+### Mais aparelhos (implementado, não verificado em hardware)
+- Novo módulo `logi_extra.py`, somente leitura, integrado às fontes (`SOURCES`), ao `--once`, ao `--json`/`--compat` (seção 7 do relatório e fonte "Extras" do diagnóstico) e ao `Testar leitura`:
+  - **JBL Quantum**: HIDV1 (350, 360, 600, 610, 800 e 810; o 810 aparece como carregando quando há receptor 206A e um só receptor 810 físico — a coleção 206A nunca é aberta), HIDV3 (520/520X, 650/650X, 850, 950/950X) e 910 por escuta passiva.
+  - **Sony**: DualSense, DualSense Edge e DualShock 4 por USB e Bluetooth (níveis de 10 em 10%, com carga; no Bluetooth só escuta; no USB envia o GET_FEATURE de ativação do driver do Linux).
+  - **Nintendo**: Pro Controller e Joy-Con (L/R) por Bluetooth (8 níveis, com carga; subcomando de informação de dispositivo quando necessário).
+  - **Razer**: MediaTek (BlackShark V2 HyperSpeed, Kraken V4/V4 Pro, Kraken Kitty V3 Pro, Barracuda X Chroma), linha PA (BlackShark V2 Pro 2023/Xbox), Barracuda Pro e BlackShark V2 Pro 2020.
+  - **Corsair**: Dark Core RGB Pro/SE, M75 Wireless, Scimitar Elite Wireless SE, M65 RGB Ultra Wireless, Harpoon RGB Wireless, Ironclaw RGB Wireless, K57 RGB Wireless e Katar Pro Wireless (protocolo Bragi/Slipstream).
+  - **SteelSeries**: Arctis Nova 7/7X/7P/Gen 2/edições, Nova 5/5X, Nova 3P/3X, Arctis 7+, GameBuds, Nova Pro Wireless, Arctis Pro Wireless, Aerox 3/5/9, Prime Wireless/Mini, Rival 3/650 Wireless e Apex Pro TKL Wireless.
+- `logi_extra.owns_hid` impede o leitor HID padrão de consultar de novo esses aparelhos; nomes novos reconhecidos pelo `device_kind` (headset, mouse, teclado, controle).
+- **Sem hardware de teste:** protocolos validados com testes simulados e fixtures; podem precisar de ajuste.
+
+### Desempenho e robustez
+- **Host PowerShell persistente** (`_PsHost`): um único processo atende PnP, GATT e WGI, com marcadores de início/fim e timeout por pedido; em falha o processo é encerrado, cai no modo avulso (`-EncodedCommand`) e fica 60 s sem tentar abrir outro host. `LOGI_NO_PS_HOST=1` desliga o host.
+- **Rotação do log**: `logi_bateria_erro.log` gira ao passar de 512 KB, mantendo 2 backups (`.1` e `.2`); MACs e seriais continuam mascarados em cada linha.
+- **Fontes travadas**: uma fonte que estourar o orçamento não é relançada enquanto a thread anterior estiver viva (registrado em `--trace`); o registro é limpo quando ela termina.
+- Testes novos em `tests/test_v29_features.py` (parsers dos novos protocolos, rotação de log, fonte travada, host PowerShell com mocks, preferências, atalhos, notificações e menus): 66 testes no total.
+
+### Interface e configurações
+- **Configurações...** no topo do menu: janela Tk com **pré-visualização ao vivo** do widget (modo compacto, tamanho, cores, ordenação, intervalo), abas de avisos/notificações, atalhos, exportar/importar e abrir a pasta de dados.
+- Menu reorganizado: *Configurações...*, *Dispositivos*, *Avisos*, *Aparência*, *Preferências* (*Exportar preferências...*, *Importar preferências...*, *Atalhos de teclado*, *Abrir pasta de dados*) e, no fim, *Atualizar agora*, *Iniciar com o Windows*, *Verificar compatibilidade...* e *Sair*.
+- **Estilo das notificações** (*Avisos → Estilo das notificações*): **Normal** (8 s), **Discreta** (o ícone some em 3 s) ou **Só visual** (sem notificação).
+- **Atalhos globais opcionais** (`RegisterHotKey` do Win32, em thread própria): `Ctrl+Alt+B` atualiza agora e `Ctrl+Alt+C` alterna o modo compacto; podem ser desligados ou trocados no menu ou na janela de configurações. Combinações já usadas por outro programa são ignoradas.
+- **Exportar/Importar preferências** em JSON: a exportação mascara MACs/seriais (`redact_text`) e a importação valida todos os campos com `Config._merge` (notificação, atalhos, limiares, intervalo, ícones...).
+
+### Instalador e distribuição
+- `instalar.bat` mais guiado (7 passos): confere os arquivos com `SHA256SUMS.txt` quando presente, preserva/migra preferências antigas (`%APPDATA%\LogiBateria`, `%LOCALAPPDATA%\LogiBateria\app` ou pasta do instalador) com backup automático (mantém os 3 últimos), copia os módulos (incluindo `logi_extra.py`), confere o SHA-256 de cada cópia instalada, recria atalhos e devolve código de erro em falhas.
+- `atualizar.bat`: rotina de atualização manual assistida — atualiza a instalação Python chamando `instalar.bat` ou substitui um `LogiBateria.exe` após conferir o `.sha256`, guardando o executável antigo como `.bak` e fazendo backup das preferências.
+- `gerar_manifesto.bat`: gera `SHA256SUMS.txt` com os módulos Python.
+- `executar_testes.bat` e CI (`.github/workflows/ci.yml`) incluem `logi_extra.py`; `versao_info.txt` atualizado para 2.9.0.0; documentação de instalação, atualização e build no `LEIA-ME.md`.
+
+## 2.8 — Desempenho, diagnóstico e experiência
+
+### Leitura mais rápida
+- Fontes de bateria consultadas **em paralelo** (`run_parallel_sources`), com orçamento total de 9 s; ordem de prioridade preservada (Logitech, HyperX, 8BitDo, Compx, Darmoshark, Centurion, Bluetooth/BLE, Controles, HID padrão).
+- Timeout de ping HID++ por slot reduzido de 0,8 s para 0,18 s (com uma segunda tentativa lenta só quando nada respondeu), leitura com espera dinâmica e cache de slots ocupados/nomes por 120 s (invalidado em hotplug/suspensão).
+- Bloqueio do PowerShell (`_powershell*`) agora registra tempo em `--trace`; timeouts de Bluetooth/BLE/WGI ajustados (PnP 12 s, GATT 12 s, WGI 8 s).
+- Resultado medido nesta máquina (Logitech G305 + G325): primeira atualização ~4,6 s (antes ~10,5 s em sequência), seguintes ~1,5 s.
+
+### Eventos e agendamento
+- Vigia de hotplug USB/BLE (assinatura dos HID a cada 3 s, só com resumo hash do path) e detecção de retomada da suspensão (salto no relógio): limpa caches e força atualização imediata, tanto no widget quanto na bandeja.
+- Intervalo configurável em *Aparência → Atualizar a cada* (15, 30, 60, 120 ou 300 s; padrão 60 s), validado em `Config` (10–600 s).
+- Intervalo adaptativo: 15 s enquanto algum aparelho com leitura recente está carregando.
+- Caches de Bluetooth/BLE e WGI invalidáveis por `invalidate_caches()`.
+
+### Identidade física
+- `register_identity`/`device_identity` guardam (transporte, âncora/receptor, slot) com MAC/serial **já mascarados**; usado por Logitech (slot/direto), Centurion, Bluetooth/BLE e componentes QCY (esquerdo/direito/estojo), controles WGI/XInput, HyperX, 8BitDo (D-input e dongles), Compx e HID padrão.
+- Correlação WGI ↔ XInput só quando as duas listas têm o mesmo tamanho (emparelhamento por slot); caso contrário usa XInput aproximado sem inventar associação. Vários controles WGI de mesmo nome recebem sufixo `#2`, etc.
+
+### Diagnóstico
+- `--compat` grava `compatibilidade.txt` e `diagnostico.json`; `--json` imprime o diagnóstico estruturado (aparelhos, %, fonte, transporte, âncora/slot mascarados, protocolo, tempos por fonte).
+- `--trace` executa o modo de leitura detalhado (use `--gui` para abrir a interface junto) e mostra tempos e bytes crus de HID++, 8BitDo, Compx e PowerShell.
+- `log_error` e os relatórios passam por `redact_text` (MACs e `DEV_...` mascarados).
+- **Dispositivos → (aparelho) → Testar leitura**: consulta só a fonte daquele aparelho, mostrando resultado, fonte e tempo.
+
+### Interface
+- Tooltip nativo do widget com cada aparelho, hora da última leitura e fonte (além do texto da bandeja).
+- Ordenação configurável (*Aparência → Ordenar dispositivos*: ícone, menor bateria primeiro ou nome), aplicada ao widget e ao menu.
+- Tema claro/escuro automático mantido (segue `SystemUsesLightTheme` da barra de tarefas).
+- Componentes de fones QCY exibidos como `Nome (esquerdo)`, `(direito)` e `(estojo)`, cada um com sua identidade.
+
+## 2.7 — Base sustentável
+
+- Código dividido em módulos mantendo `logi_bateria.py` como entrada e build onefile: `logi_core.py`, `logi_hidpp.py`, `logi_ble.py`, `logi_hyperx.py`, `logi_8bitdo.py`, `logi_mice.py`, `logi_hidstd.py`, `logi_compat.py`, `logi_ui.py`.
+- Testes em `tests/` com `unittest` (regressão lógica, fixtures de protocolo com quadros dourados, descritor HID e transporte simulado), `executar_testes.bat` e CI GitHub Actions (`windows-latest`, `.github/workflows/ci.yml`).
+- `--version` e versão embutida no executável (`versao_info.txt` via `--version-file` do PyInstaller); SHA-256 do executável gerado em `dist\LogiBateria.exe.sha256`.
+- `requirements.txt` com versões fixas (hidapi 0.16.0, Pillow 13.0.0, pystray 0.19.5; PyInstaller 6.22.3 para compilar).
+- `instalar.bat` atualizado para os módulos, instalação via `requirements.txt`, remoção do atalho antigo da pasta Inicializar e preservação do início automático; `desinstalar.bat` também remove esse atalho antigo.
+- `CHANGELOG.md` e `LEIA-ME.md` atualizados.
+
+## 2.6 — HyperX, 8BitDo, Bluetooth/BLE, QCY, controles e HID padrão
+
+- Suporte somente leitura a headsets/mouses HyperX, controles 8BitDo (D-input passivo e dongles Ultimate 2 / 3C+), Battery Service BLE (0x180F/0x2A19), fones QCY (componentes esquerdo/direito/estojo), controles via Windows.Gaming.Input (WGI) e campo HID padrão de bateria.
+- Relatório de compatibilidade com 10 seções e bytes crus das tentativas.
+- Lista de compatibilidade e LEIA-ME revisados.

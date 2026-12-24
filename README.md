@@ -1,0 +1,78 @@
+# Logi Bateria
+
+![CI](https://github.com/Manhanizika/Logi-Bateria/actions/workflows/ci.yml/badge.svg)
+
+Mostra a bateria dos seus periféricos sem fio **ao lado do relógio**, na barra de tarefas do Windows:
+
+```
+🎧 80%   🖱 90%   ^  [área de notificação]
+```
+
+Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet, e não envia nada para lugar nenhum: o programa só **lê** a bateria dos dispositivos.
+
+## Baixar e instalar
+
+1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.10.rar`).
+2. Extraia o RAR. A pasta principal traz só `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\`.
+3. Dê duplo clique em **`instalar.bat`** — abre um assistente gráfico com escolha da pasta de instalação, atalho no Menu Iniciar, iniciar com o Windows e abrir ao concluir. Ele instala o Python 3.13 e as bibliotecas necessárias (precisa de internet na instalação; usa `winget`/`pip`) e preserva suas preferências com backup automático.
+   - Sem interface: `instalar.bat --console` (modo console em 7 passos).
+   - Para remover: `desinstalar.bat` (pergunta se quer apagar também as configurações).
+4. **Sem instalar:** o RAR também traz `arquivos\dist\LogiBateria.exe`, que roda direto (ou baixe o `.exe` na página de Releases).
+
+> **Aviso do Windows na primeira vez:** como o programa não tem assinatura digital paga, o SmartScreen pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**. Alguns antivírus também reclamam de programas feitos com PyInstaller (falso alarme comum).
+
+O manual completo está em [`arquivos/LEIA-ME.md`](arquivos/LEIA-ME.md). Histórico de versões em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md) e compatibilidade em [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md).
+
+## O que ele faz
+
+- **Widget na barra de tarefas** com o ícone do tipo de aparelho (headset, mouse, teclado, controle) e a porcentagem; clique abre o menu. Também funciona no modo bandeja (`--tray`) e busca atualizações sozinho quando um aparelho é conectado.
+- **Vários aparelhos:** Logitech (HID++ e HID padrão, incluindo mouses, teclados e headsets), HyperX, 8BitDo (D-input e dongles), Bluetooth/BLE (incluindo QCY), controles Xbox e compatíveis (WGI/XInput), mouses Attack Shark, Darmoshark, Havit e genéricos.
+- **JBL Quantum, Sony (DualSense/DualShock 4), Nintendo (Pro Controller/Joy-Con), Razer, Corsair e SteelSeries:** leitura própria, somente leitura — **implementado, não verificado em hardware real**; podem precisar de ajuste. Envie o relatório de **Verificar compatibilidade...** se algum modelo não aparecer.
+- **Janela Configurações...** com navegação lateral (*Aparência*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro automático e pré-visualização ao vivo do widget: modo compacto, tamanho, ordenação, intervalo, cores, estilo das notificações, silenciar avisos, limite de aviso e **Testar aviso**.
+- **Atalhos globais opcionais:** `Ctrl+Alt+B` atualiza agora e `Ctrl+Alt+C` alterna o modo compacto (podem ser trocados ou desligados).
+- **Exportar/Importar preferências** em JSON (a exportação mascara MACs e seriais).
+- **Diagnóstico:** `--compat` gera `compatibilidade.txt` e `diagnostico.json`; `--json` imprime o diagnóstico estruturado; `--trace` mostra tempos e detalhes de leitura.
+- **Privacidade:** tudo fica em `%APPDATA%\LogiBateria` (configurações e logs); MACs e seriais são mascarados em relatórios e logs; o programa nunca grava nos aparelhos (e nunca abre o XInput 8BitDo `0001:0005`).
+
+Veja o manual em [`arquivos/LEIA-ME.md`](arquivos/LEIA-ME.md) para todos os aparelhos, o menu, problemas comuns e o modo de leitura.
+
+## Estrutura do repositório
+
+```
+instalar.bat          assistente gráfico (ou --console)
+desinstalar.bat       remove o programa, atalhos e opcionalmente as configurações
+.github/workflows/    CI (sintaxe, testes e geração do executável)
+arquivos/
+  logi_*.py           código do programa (logi_core, logi_ui, logi_hidpp, ...)
+  instalar.ps1        assistente WinForms e modo console
+  instalar_core.ps1    lógica de instalação compartilhada
+  atualizar.bat       rotina assistida de atualização
+  compilar_exe.bat    gera dist\LogiBateria.exe (PyInstaller)
+  executar_testes.bat roda a suíte de testes
+  gerar_manifesto.bat gera SHA256SUMS.txt
+  tests/              testes (unittest)
+  LEIA-ME.md, CHANGELOG.md, LISTA-COMPATIBILIDADE.md
+```
+
+O `instalar.bat` da raiz procura o `instalar.ps1` em `arquivos\`; os scripts de build e teste rodam dentro de `arquivos\`.
+
+## Desenvolvimento
+
+Requisitos: Windows 10/11 64 bits e **Python 3.13** (o `hidapi` ainda não tem pacote pronto para 3.14/3.15). Dependências fixadas em `arquivos/requirements.txt` (hidapi, Pillow, pystray).
+
+```powershell
+cd arquivos
+python -m pip install -r requirements.txt
+python -X utf8 -m unittest discover -s tests -v      # 66 testes
+python -X utf8 logi_bateria.py                       # roda a partir do código
+```
+
+Para gerar o executável, feche o Logi Bateria e rode `arquivos\compilar_exe.bat` (ou `python -m PyInstaller LogiBateria.spec`). Depois de alterar qualquer `logi_*.py`, rode `arquivos\gerar_manifesto.bat` para atualizar o `SHA256SUMS.txt` conferido pelo instalador.
+
+Os `.ps1` do instalador precisam ficar em **UTF-8 com BOM** (o Windows PowerShell 5.1 lê os acentos assim).
+
+## Versão
+
+Atual: **2.10** — configurações redesenhadas, instalador com assistente gráfico, leitores novos da 2.9 e correções. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
+
+Sem garantia. Use por sua conta e risco.

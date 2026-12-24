@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# PyInstaller
+build/
+dist/
+*.egg-info/
+
+# Ambientes virtuais
+.venv/
+venv/
+
+# Pacotes gerados e arquivos antigos (a pasta pacotes guarda os RARs/zip)
+arquivos/pacotes/
+
+# Logs, backups e configuracoes locais
+*.log
+*.bak
+*.tmp
+arquivos/logi_bateria_config*.json
+compatibilidade.txt
+diagnostico.json

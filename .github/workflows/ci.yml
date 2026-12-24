@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: arquivos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Verificar sintaxe
+        run: python -m py_compile logi_core.py logi_hidpp.py logi_ble.py logi_hyperx.py logi_8bitdo.py logi_mice.py logi_hidstd.py logi_extra.py logi_compat.py logi_ui.py logi_bateria.py
+
+      - name: Testes logicos
+        run: python -X utf8 -m unittest discover -s tests -v
+
+      - name: Gerar executavel
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole
+          --name LogiBateria --icon icone.ico
+          --version-file versao_info.txt
+          --hidden-import pystray._win32 logi_bateria.py
+
+      - name: Conferir executavel
+        run: |
+          if (!(Test-Path dist\LogiBateria.exe)) { exit 1 }
+          Get-FileHash dist\LogiBateria.exe -Algorithm SHA256

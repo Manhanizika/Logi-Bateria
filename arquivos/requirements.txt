@@ -1,0 +1,7 @@
+# Dependências de execução do Logi Bateria (versões fixas; Python 3.13)
+hidapi==0.16.0
+Pillow==13.0.0
+pystray==0.19.5
+
+# Só para gerar o executável com compilar_exe.bat (não é necessário para rodar):
+# pyinstaller==6.22.3
