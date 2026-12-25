@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.12).
+Atualizada a cada etapa (versão do programa: 2.13).
+
+> **Nota da 2.13:** esta versão corrigiu o fechamento inesperado do app causado por uma condição de corrida no `hidapi 0.16.0` (enumerações/aberturas HID agora serializadas em `logi_hid.py`) e ajustou duas assinaturas de ctypes no leitor HID padrão; nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 
 > **Nota da 2.12:** esta versão mexeu só no instalador/desinstalador/atualizador e na verificação do início automático (pasta escolhida registrada para desinstalar/atualizar, desmarcar "Iniciar com o Windows" remove a chave e comparação normalizada de caminhos); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 

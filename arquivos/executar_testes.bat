@@ -7,7 +7,7 @@ for /f "delims=" %%i in ('py -3.13 -c "import sys;print(sys.executable)" 2^>nul'
 if not defined PY set "PY=python"
 
 echo Compilando os modulos (verificacao de sintaxe)...
-"%PY%" -m py_compile logi_core.py logi_hidpp.py logi_ble.py logi_hyperx.py logi_8bitdo.py logi_mice.py logi_hidstd.py logi_extra.py logi_compat.py logi_ui.py logi_bateria.py
+"%PY%" -m py_compile logi_core.py logi_hid.py logi_hidpp.py logi_ble.py logi_hyperx.py logi_8bitdo.py logi_mice.py logi_hidstd.py logi_extra.py logi_compat.py logi_ui.py logi_bateria.py
 if errorlevel 1 goto erro
 
 echo.

@@ -2,7 +2,7 @@
 import collections
 import time
 
-import hid
+import logi_hid as hid
 
 from logi_core import *  # noqa: F401,F403
 from logi_core import _as_int

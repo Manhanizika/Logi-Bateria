@@ -35,6 +35,7 @@ Arquivos (em %APPDATA%\\LogiBateria): configuração, erros e relatório.
 
 Código dividido em módulos (v2.7):
     logi_core.py    constantes, estado compartilhado e utilidades
+    logi_hid.py     acesso serializado ao hidapi (evita corrida no estado global)
     logi_hidpp.py   Logitech (HID++ 2.0/1.0), G325 e headsets Centurion
     logi_ble.py     Bluetooth/BLE, QCY e controles WGI/XInput
     logi_hyperx.py  aparelhos HyperX

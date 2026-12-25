@@ -2,7 +2,7 @@
 import ctypes
 import time
 
-import hid
+import logi_hid as hid
 
 from logi_core import *  # noqa: F401,F403
 from logi_hyperx import HYPERX_VIDS, HYPERX_KNOWN_PIDS
@@ -104,10 +104,10 @@ def _hid_native():
     h.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(_HIDP_CAPS)]
     h.HidP_GetCaps.restype = ctypes.c_ulong
     h.HidP_GetValueCaps.argtypes = [ctypes.c_int, ctypes.POINTER(_HIDP_VALUE_CAPS),
-                                    ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p]
+                                    ctypes.POINTER(ctypes.c_ushort), ctypes.c_void_p]
     h.HidP_GetValueCaps.restype = ctypes.c_ulong
     h.HidP_GetButtonCaps.argtypes = [ctypes.c_int, ctypes.POINTER(_HIDP_BUTTON_CAPS),
-                                     ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p]
+                                     ctypes.POINTER(ctypes.c_ushort), ctypes.c_void_p]
     h.HidP_GetButtonCaps.restype = ctypes.c_ulong
     h.HidP_GetUsageValue.argtypes = [ctypes.c_int, ctypes.c_ushort, ctypes.c_ushort, ctypes.c_ushort,
                                      ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p,
@@ -238,12 +238,12 @@ def _hid_read_standard(handle, vid, trace):
             vcaps, bcaps = [], []
             if vcount:
                 arr = (_HIDP_VALUE_CAPS * vcount)()
-                count = ctypes.c_ulong(vcount)
+                count = ctypes.c_ushort(vcount)
                 if h.HidP_GetValueCaps(report_type, arr, ctypes.byref(count), pre) == HIDP_SUCCESS:
                     vcaps = list(arr[:min(count.value, vcount)])
             if bcount:
                 arr = (_HIDP_BUTTON_CAPS * bcount)()
-                count = ctypes.c_ulong(bcount)
+                count = ctypes.c_ushort(bcount)
                 if h.HidP_GetButtonCaps(report_type, arr, ctypes.byref(count), pre) == HIDP_SUCCESS:
                     bcaps = list(arr[:min(count.value, bcount)])
             cache = {}

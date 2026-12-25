@@ -1,5 +1,16 @@
 # Histórico de versões — Logi Bateria
 
+## 2.13 — Correção do fechamento inesperado (corrida no hidapi)
+
+### Causa e correção
+- Corrigido o fechamento súbito do programa (`0xc0000374`, `STATUS_HEAP_CORRUPTION`) causado por chamadas simultâneas ao `hidapi 0.16.0` no Windows. O `hid_init()`, chamado a cada `hid.enumerate()` e na abertura de aparelhos, libera/regrava o erro global (`last_global_error_str`) sem lock; com as fontes rodando em paralelo e a verificação de hotplug, duas threads podiam liberar o mesmo ponteiro e corromper o heap nativo.
+- Novo módulo `logi_hid.py`: todas as enumerações, aberturas (`open`/`open_path`) e consultas de erro global passam por um lock único; leituras/escritas de cada aparelho continuam em paralelo. Os oito módulos que falavam com o `hidapi` passaram a usar o wrapper.
+- `logi_hidstd.py`: corrigida a assinatura de `HidP_GetValueCaps`/`HidP_GetButtonCaps` (contagem em `USHORT`, não `ULONG`), conforme a API do Windows.
+
+### Testes e versão
+- Testes novos em `tests/test_v213_features.py` verificando a serialização de enumeração/abertura, o encaminhamento do `device`, o uso do wrapper por todos os módulos e as assinaturas HIDP.
+- Versão 2.13 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.13.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.12 — Instalador: desinstalação, atualização e início automático
 
 ### Instalador e desinstalador

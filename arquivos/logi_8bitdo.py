@@ -1,7 +1,7 @@
 """Logi Bateria: controles 8BitDo (D-input passivo e receptores Ultimate 2 / 3C+)."""
 import time
 
-import hid
+import logi_hid as hid
 
 from logi_core import *  # noqa: F401,F403
 

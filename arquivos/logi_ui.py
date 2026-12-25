@@ -15,7 +15,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import traceback
 
-import hid
+import logi_hid as hid
 import pystray
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 

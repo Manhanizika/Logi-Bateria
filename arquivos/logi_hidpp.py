@@ -4,7 +4,7 @@ import ctypes
 import threading
 import time
 
-import hid
+import logi_hid as hid
 
 from logi_core import *  # noqa: F401,F403
 from logi_core import _as_int, _coerce_pct, _coerce_charge, _is_duplicate, _norm

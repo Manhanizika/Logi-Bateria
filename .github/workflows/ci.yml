@@ -24,7 +24,7 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller==6.22.3
 
       - name: Verificar sintaxe
-        run: python -m py_compile logi_core.py logi_hidpp.py logi_ble.py logi_hyperx.py logi_8bitdo.py logi_mice.py logi_hidstd.py logi_extra.py logi_compat.py logi_ui.py logi_bateria.py
+        run: python -m py_compile logi_core.py logi_hid.py logi_hidpp.py logi_ble.py logi_hyperx.py logi_8bitdo.py logi_mice.py logi_hidstd.py logi_extra.py logi_compat.py logi_ui.py logi_bateria.py
 
       - name: Testes logicos
         run: python -X utf8 -m unittest discover -s tests -v
