@@ -258,6 +258,7 @@ class Monitor:
         self.on_alert = None         # chamado com (título, mensagem, pct)
         self.last_timings = {}       # {fonte: segundos} da última atualização
         self.last_update = 0.0
+        self.charger = ChargeEstimator()
 
     def notify_hotplug(self, resumed=False):
         """Chamado quando um USB/BLE entra ou sai, ou ao voltar da suspensão."""
@@ -298,10 +299,29 @@ class Monitor:
     def visible_devices(self):
         return [(n, r) for n, r in list(self.devices.items()) if not self.config.is_hidden(n)]
 
-    def label(self, name, r):
+    def charge_eta(self, name, r, now=None):
+        """Minutos estimados até 100% (só enquanto carrega e a leitura está fresca)."""
+        if not r.charging or r.pct is None or r.pct >= 100:
+            return None
+        now = time.time() if now is None else now
+        if now - r.seen > STALE_AFTER:
+            return None
+        return self.charger.eta(name)
+
+    def label(self, name, r, now=None):
+        now = time.time() if now is None else now
         approx = "≈" if name in APPROX_NAMES else ""
-        text = f"{self.display(name)}: {approx}{r.pct}%" + (" ⚡ (carregando)" if r.charging else "")
-        if time.time() - r.seen > STALE_AFTER:
+        status = ""
+        if r.charging:
+            eta = self.charge_eta(name, r, now)
+            if eta is not None:
+                status = f" ⚡ (carregando, {format_eta_text(eta)})"
+            elif r.pct is not None and r.pct < 100 and now - r.seen <= STALE_AFTER:
+                status = " ⚡ (carregando, calculando...)"
+            else:
+                status = " ⚡ (carregando)"
+        text = f"{self.display(name)}: {approx}{r.pct}%" + status
+        if now - r.seen > STALE_AFTER:
             text += f" (última leitura às {time.strftime('%H:%M', time.localtime(r.seen))})"
         return text
 
@@ -339,6 +359,10 @@ class Monitor:
 
         for name in [n for n, r in self.devices.items() if now - r.seen > FORGET_AFTER]:
             del self.devices[name]
+            self.charger.reset(name)
+
+        for name, r in list(self.devices.items()):
+            self.charger.observe(name, r.pct, r.charging, r.seen)
 
         self.last_update = time.time()
         if self.on_update:
@@ -633,15 +657,24 @@ def render_widget(items, height, dark, style=None):
     cells, total = [], pad
     for kind, pct, charging, stale, *rest in items:
         charging = charging and not stale
+        low_flag = rest[0] if rest else None
+        eta_min = rest[1] if len(rest) > 1 else None
         text = "--" if pct is None else f"{pct}%"
         tw = round(measure.textlength(text, font=font))
-        width = icon if compact else icon + gap + tw + (gap + glyph_w if charging else 0)
-        cells.append((kind, pct, charging, stale, rest[0] if rest else None, text, tw, total))
+        eta_text, ew = "", 0
+        if charging and not compact and eta_min:
+            eta_text = format_eta_short(eta_min)
+            ew = round(measure.textlength(eta_text, font=font))
+        width = icon if compact else (icon + gap + tw
+                                      + (gap + glyph_w if charging else 0)
+                                      + (gap + ew if eta_text else 0))
+        cells.append((kind, pct, charging, stale, low_flag, text, tw,
+                      eta_text, ew, total))
         total += width + sep
     total = total - sep + pad
 
     base = Image.new("RGBA", (total, H), (0, 0, 0, 1))      # alfa 1: capta o mouse
-    for kind, pct, charging, stale, low_flag, text, tw, x in cells:
+    for kind, pct, charging, stale, low_flag, text, tw, eta_text, ew, x in cells:
         if low_flag is None:
             low_flag = pct is not None and pct <= LOW_BATTERY
         color = low_rgb if (low_flag and not charging) else text_rgb
@@ -680,13 +713,22 @@ def render_widget(items, height, dark, style=None):
         if charging:                                 # bateria que enche enquanto carrega
             glyph = draw_charging_glyph(glyph_w, glyph_h, charge_rgb, charge_level(pct, frame))
             base.alpha_composite(glyph, (tx + tw + gap, (H - glyph_h) // 2))
+            if eta_text:                             # tempo restante (só no modo completo)
+                layer = Image.new("RGBA", (total, H), color + (0,))
+                ed = ImageDraw.Draw(layer)
+                ex = tx + tw + gap + glyph_w + gap
+                try:
+                    ed.text((ex, H / 2), eta_text, font=font, fill=color + (255,), anchor="lm")
+                except ValueError:
+                    ed.text((ex, H / 2 - H * 0.16), eta_text, font=font, fill=color + (255,))
+                base.alpha_composite(layer)
     return base
 
 
 def write_preview():
     base = [("headset", 30, False, False), ("mouse", 93, False, False)]
-    many = [("headset", 12, False, False), ("mouse", 85, True, False),
-            ("keyboard", 60, True, False), ("gamepad", 60, False, False)]
+    many = [("headset", 12, False, False), ("mouse", 85, True, False, False, 35),
+            ("keyboard", 60, True, False, False, 70), ("gamepad", 60, False, False)]
     full = [("headset", 100, False, False), ("mouse", 100, False, False)]
     samples = [
         (base, {}),
@@ -1127,7 +1169,7 @@ def settings_palette(dark):
 
 def settings_preview_items():
     """Exemplos usados na pré-visualização (formato de render_widget)."""
-    return [("headset", 32, False, False, False), ("mouse", 84, True, False, False),
+    return [("headset", 32, False, False, False), ("mouse", 84, True, False, False, 35),
             ("keyboard", 12, False, False, True)]
 
 
@@ -3027,9 +3069,12 @@ if IS_WIN:
 
         def _items(self):
             now = time.time()
-            items = [(self.m.kind_of(n), r.pct, r.charging, now - r.seen > STALE_AFTER,
-                      r.pct <= self.m.threshold(n) and not r.charging)
-                     for n, r in self.m.ordered_devices()]
+            items = []
+            for n, r in self.m.ordered_devices():
+                stale = now - r.seen > STALE_AFTER
+                eta = None if stale else self.m.charge_eta(n, r, now)
+                items.append((self.m.kind_of(n), r.pct, r.charging, stale,
+                              r.pct <= self.m.threshold(n) and not r.charging, eta))
             return items
 
         def _style(self):

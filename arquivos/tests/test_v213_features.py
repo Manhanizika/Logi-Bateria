@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Testes da v2.13: serializa��o do hidapi e assinaturas HIDP."""
+"""Testes da v2.13: serialização do hidapi e assinaturas HIDP."""
 import ctypes
 import os
 import sys

@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "2.13"
+APP_VERSION = "2.14"
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)          # True quando roda como .exe (PyInstaller)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -73,6 +73,131 @@ VOLTAGE_TABLE = [
 ]
 
 Reading = collections.namedtuple("Reading", "pct charging seen source", defaults=("",))
+
+
+# ---- estimativa de tempo até a carga completa ------------------------------
+CHARGE_RATE_WINDOW = 30 * 60     # janela recente usada para a taxa (%/min)
+CHARGE_MIN_SPAN = 6 * 60         # amostras cobrindo menos que isso ainda não estimam
+CHARGE_MIN_RISE = 2              # precisa ter subido pelo menos 2 pontos percentuais
+CHARGE_MAX_GAP = 10 * 60         # intervalo maior que isso separa sessões de carga
+CHARGE_MAX_MINUTES = 12 * 60     # acima disso a estimativa não é confiável
+
+
+def format_eta_short(minutes):
+    """Tempo restante curto para o widget: '≈35m', '≈1h10m', '≈2h'."""
+    m = max(5, int(minutes))
+    if m < 60:
+        return f"≈{m}m"
+    h, rem = divmod(m, 60)
+    return f"≈{h}h{rem:02d}m" if rem else f"≈{h}h"
+
+
+def format_eta_text(minutes):
+    """Tempo restante por extenso para menu/tooltip: '≈35 min restantes'."""
+    m = max(5, int(minutes))
+    if m < 60:
+        return f"≈{m} min restantes"
+    h, rem = divmod(m, 60)
+    if rem:
+        return f"≈{h} h {rem} min restantes"
+    return f"≈{h} h restante"
+
+
+class ChargeEstimator:
+    """Estima o tempo até 100% pela velocidade recente de subida da bateria.
+
+    Recebe observações (nome, pct, carregando, instante) enquanto o aparelho
+    estiver carregando. A taxa sai de uma regressão linear simples dos últimos
+    30 minutos, arredondada para 5 minutos; leituras aproximadas em saltos
+    (5%/10%) e a desaceleração perto de 100% deixam o valor naturalmente
+    impreciso, por isso ele é sempre exibido com "≈".
+    """
+
+    def __init__(self):
+        self._changes = {}      # nome -> [(instante, pct)] só quando o pct mudou
+        self._last = {}         # nome -> (último instante observado, pct)
+        self._eta = {}          # nome -> minutos restantes (ou ausente)
+
+    def reset(self, name):
+        self._changes.pop(name, None)
+        self._last.pop(name, None)
+        self._eta.pop(name, None)
+
+    def clear(self):
+        self._changes.clear()
+        self._last.clear()
+        self._eta.clear()
+
+    def eta(self, name):
+        """Última estimativa válida para o aparelho, ou None."""
+        return self._eta.get(name)
+
+    def observe(self, name, pct, charging, now):
+        """Registra uma leitura e devolve os minutos restantes (ou None)."""
+        if not charging or pct is None or isinstance(pct, bool):
+            self.reset(name)
+            return None
+        try:
+            pct = int(pct)
+            now = float(now)
+        except (TypeError, ValueError):
+            self.reset(name)
+            return None
+        if not 0 <= pct < 100:
+            self.reset(name)
+            return None
+
+        hist = self._changes.get(name)
+        last = self._last.get(name)
+        if last:
+            last_t, last_pct = last
+            if now <= last_t:                 # leitura repetida/fora de ordem
+                return self._eta.get(name)
+            if now - last_t > CHARGE_MAX_GAP or pct < last_pct:
+                self._changes.pop(name, None)  # nova sessão ou leitura inconsistente
+                self._eta.pop(name, None)
+                hist = None
+        if hist is None:
+            hist = []
+            self._changes[name] = hist
+        if not hist or hist[-1][1] != pct:
+            hist.append((now, pct))           # guarda o instante em que o nível mudou
+        self._last[name] = (now, pct)
+
+        eta = self._estimate(hist, pct, now)
+        if eta is None:
+            self._eta.pop(name, None)
+        else:
+            self._eta[name] = eta
+        return eta
+
+    def _estimate(self, hist, pct, now):
+        cutoff = now - CHARGE_RATE_WINDOW
+        win = [s for s in hist if s[0] >= cutoff]
+        before = [s for s in hist if s[0] < cutoff]
+        if before:
+            win.insert(0, before[-1])         # âncora do nível anterior à janela
+        if len(win) < 2:
+            return None
+        t0 = win[0][0]
+        span = win[-1][0] - t0
+        if span < CHARGE_MIN_SPAN or win[-1][1] - win[0][1] < CHARGE_MIN_RISE:
+            return None
+        n = len(win)
+        mean_t = sum(t - t0 for t, _ in win) / n
+        mean_p = sum(p for _, p in win) / n
+        var = sum(((t - t0) - mean_t) ** 2 for t, _ in win)
+        if var <= 0:
+            return None
+        cov = sum(((t - t0) - mean_t) * (p - mean_p) for t, p in win)
+        rate = (cov / var) * 60.0               # pontos percentuais por minuto
+        if rate <= 0:
+            return None
+        minutes = (100.0 - pct) / rate
+        if not 0 < minutes <= CHARGE_MAX_MINUTES:
+            return None
+        # arredonda para 5 min (para cima em caso de empate, sem surpresas do round)
+        return max(5, int(minutes / 5.0 + 0.5) * 5)
 
 
 def log(*args):

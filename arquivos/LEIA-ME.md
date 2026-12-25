@@ -18,6 +18,11 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 > **Aviso do Windows na primeira vez:** como o programa não tem assinatura digital paga, o SmartScreen pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**. Alguns antivírus também reclamam de programas feitos com PyInstaller (falso alarme comum). O código-fonte está disponível para quem quiser conferir.
 
+### Novidades da versão 2.14
+
+- **Tempo estimado para carregar:** quando um aparelho está carregando, o programa estima quanto falta até 100% pela velocidade recente de subida da bateria (últimos 30 minutos, arredondado para 5 minutos). O tempo aparece no tooltip e no menu como `⚡ (carregando, ≈35 min restantes)` — ou `calculando...` enquanto ainda não há dados suficientes — e, de forma discreta, no widget como `≈35m` ao lado da animação de carga. No modo compacto, o widget continua só com ícone e barra.
+- **Sempre aproximado:** o valor é zerado quando o aparelho para de carregar, a leitura fica velha, o percentual cai ou chega a 100%, ou há uma lacuna grande entre leituras. Leituras em saltos (aparelhos com ≈) e a desaceleração natural perto de 100% deixam a estimativa menos precisa; o histórico fica só em memória.
+
 ### Novidades da versão 2.13
 
 - **Fechamento inesperado corrigido:** o programa podia fechar sozinho (com erro nativo de heap, `0xc0000374`) quando várias fontes consultavam o `hidapi` ao mesmo tempo. O `hid_init()` do `hidapi 0.16.0` libera/regrava o erro global sem lock; um novo wrapper (`logi_hid.py`) serializa enumerações e aberturas HID, mantendo as leituras de cada aparelho em paralelo. O leitor HID padrão também teve duas assinaturas de ctypes ajustadas para a API do Windows.
@@ -71,7 +76,7 @@ O item **Dispositivos** só aparece quando há algum aparelho conhecido. O modo 
 **Como ler o widget**
 
 - **Vermelho:** bateria no limite de aviso (ou abaixo dele). O número muda conforme o limite que você escolheu em **Avisos**.
-- **Bateria azul que enche:** o aparelho está **carregando**. A animação sobe do nível atual até 100% e recomeça ao lado de **cada** aparelho que estiver carregando; no modo compacto, a barrinha de nível faz o mesmo. Ela só anima enquanto algo está carregando e para quando o aparelho fica esmaecido (sem resposta) ou quando a carga chega a 100%. No menu, o aparelho aparece como "(carregando)".
+- **Bateria azul que enche:** o aparelho está **carregando**. A animação sobe do nível atual até 100% e recomeça ao lado de **cada** aparelho que estiver carregando; no modo compacto, a barrinha de nível faz o mesmo. Ela só anima enquanto algo está carregando e para quando o aparelho fica esmaecido (sem resposta) ou quando a carga chega a 100%. No menu, o aparelho aparece como "(carregando, ≈35 min restantes)" — ou "(carregando, calculando...)" enquanto ainda não há leitura suficiente — e o modo completo do widget mostra o tempo curto (ex.: "≈35m") ao lado da animação. O tempo é aproximado: o histórico começa quando o aparelho entra em carga e é zerado ao parar de carregar, quando a leitura envelhece, o percentual cai ou há uma lacuna grande entre leituras.
 - **Estado de carga:** é lido junto com a porcentagem em todos os protocolos que informam esse estado (Logitech HID++ 2.0 e 1.0, G325, headsets Centurion, os perfis HyperX que informam carga, Attack Shark, receptores Compx, controles 8BitDo em D-input, o Ultimate 3-mode e os controles vistos pelo Windows.Gaming.Input). Os protocolos que só informam a porcentagem (Darmoshark, Bluetooth do Windows, XInput, bateria BLE padrão, receptores do Ultimate 2/3C+ e campo HID padrão quando não há uso de carga) aparecem sem a animação. Na 2.9, os novos leitores de JBL, Sony, Nintendo, Razer, Corsair e SteelSeries mostram a carga quando o protocolo do aparelho informa esse estado. O programa atualiza a leitura a cada 60 segundos por padrão (configurável em *Aparência → Atualizar a cada*), a cada 15 segundos enquanto algum aparelho está carregando e a cada 30 segundos para o G325. **Atualizar agora** no menu força a leitura na hora, e conectar/desconectar um USB também dispara uma leitura. Passe o mouse sobre o widget para ver a hora da última leitura e a fonte de cada aparelho.
 - **Esmaecido:** o dispositivo não responde há alguns minutos (desligado, dormindo ou fora de alcance). Depois de 2 horas sem resposta, ele some.
 
@@ -296,8 +301,8 @@ As preferências ficam em `%APPDATA%\LogiBateria` e continuam valendo em qualque
 
 **Passo a passo:**
 
-1. Antes de compilar, rode `executar_testes.bat` (ou `python -X utf8 -m unittest discover -s tests -v`): ele compila todos os módulos com `py_compile` e executa os testes de lógica, fixtures de protocolo e recursos das versões 2.8 a 2.13.
-2. Confira a versão em `logi_core.py` (`APP_VERSION`), em `instalar_core.ps1` (`$script:LogiVersion`) e em `versao_info.txt` (`filevers`/`prodvers` e `FileVersion`/`ProductVersion`, no formato `2.13.0.0`).
+1. Antes de compilar, rode `executar_testes.bat` (ou `python -X utf8 -m unittest discover -s tests -v`): ele compila todos os módulos com `py_compile` e executa os testes de lógica, fixtures de protocolo e recursos das versões 2.8 a 2.14.
+2. Confira a versão em `logi_core.py` (`APP_VERSION`), em `instalar_core.ps1` (`$script:LogiVersion`) e em `versao_info.txt` (`filevers`/`prodvers` e `FileVersion`/`ProductVersion`, no formato `2.14.0.0`).
 3. **Feche o Logi Bateria** (clique no widget → *Sair*, ou encerre o `LogiBateria.exe` no Gerenciador de Tarefas): com o executável em uso, o PyInstaller não consegue substituir `dist\LogiBateria.exe` (erro de permissão).
 4. Dê duplo clique em `compilar_exe.bat`. Ele instala/atualiza o PyInstaller e as dependências, gera `dist\LogiBateria.exe` com `--onefile --noconsole --icon icone.ico --version-file versao_info.txt --hidden-import pystray._win32` e grava o SHA-256 em `dist\LogiBateria.exe.sha256`. O comando manual equivalente está em `LogiBateria.spec` / `.github\workflows\ci.yml`:
    `python -m PyInstaller --noconfirm --clean --onefile --noconsole --name LogiBateria --icon icone.ico --version-file versao_info.txt --hidden-import pystray._win32 logi_bateria.py`

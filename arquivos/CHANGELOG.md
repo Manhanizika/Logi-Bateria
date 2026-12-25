@@ -1,5 +1,16 @@
 # Histórico de versões — Logi Bateria
 
+## 2.14 — Tempo estimado para carregar
+
+### Estimativa
+- O programa agora estima quanto falta para a bateria chegar a 100% quando um aparelho está carregando: usa a velocidade recente de subida do percentual (regressão linear simples dos últimos 30 minutos) e arredonda para 5 minutos. Leituras em saltos (aparelhos com ≈) e a desaceleração natural perto de 100% deixam o valor aproximado, sempre exibido com `≈`.
+- A estimativa aparece no **tooltip** e no **menu** como `⚡ (carregando, ≈35 min restantes)` — ou `⚡ (carregando, calculando...)` enquanto ainda não há dados suficientes — e, de forma discreta, no **widget** como `≈35m` ao lado da animação de carga, apenas no modo completo; o modo compacto continua só com ícone e barra.
+- Só é exibida enquanto o aparelho está carregando e a leitura está atual (dentro do limite de leitura velha). O histórico é zerado ao parar de carregar, quando o percentual cai ou chega a 100%, quando a leitura envelhece, em saltos grandes de tempo entre leituras e ao esquecer o aparelho; fica apenas em memória e recomeça ao reabrir o programa.
+
+### Testes e versão
+- Testes novos em `tests/test_v214_features.py` cobrindo o estimador (subida linear, saltos aproximados, leituras repetidas, estagnação, resets, ausência de percentual/100%) e a exibição no menu, no tooltip e no widget (modo completo e compacto).
+- Versão 2.14 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.14.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.13 — Correção do fechamento inesperado (corrida no hidapi)
 
 ### Causa e correção

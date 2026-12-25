@@ -1,14 +1,14 @@
-"""Logi Bateria: acesso ao hidapi com serializa��o do estado global.
+"""Logi Bateria: acesso ao hidapi com serialização do estado global.
 
-O hidapi 0.16.0 no Windows chama `hid_init()` em toda enumera��o/abertura e
+O hidapi 0.16.0 no Windows chama `hid_init()` em toda enumeração/abertura e
 guarda o erro global em `last_global_error_str`, liberado/regravado sem lock.
-Como v�rias fontes do Logi Bateria consultam HID em paralelo, duas threads
+Como várias fontes do Logi Bateria consultam HID em paralelo, duas threads
 podem liberar o mesmo ponteiro ao mesmo tempo e corromper o heap nativo
 (`0xc0000374`, STATUS_HEAP_CORRUPTION), derrubando o processo inteiro.
 
-Este m�dulo concentra as chamadas que passam por `hid_init()`/erro global
+Este módulo concentra as chamadas que passam por `hid_init()`/erro global
 (`enumerate`, `open` e `open_path`) sob um mesmo lock. As leituras e escritas
-de um `device` usam apenas o estado do pr�prio aparelho, ent�o continuam
+de um `device` usam apenas o estado do próprio aparelho, então continuam
 acontecendo em paralelo entre fontes diferentes.
 """
 import threading
