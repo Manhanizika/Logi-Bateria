@@ -742,7 +742,8 @@ class MenuESettingsTest(unittest.TestCase):
         top = [it[1] for it in model if it[0] in ("item", "sub")]
         self.assertEqual(top, ["Configurações...", "Dispositivos", "Avisos", "Aparência",
                                "Preferências", "Atualizar agora", "Iniciar com o Windows",
-                               "Verificar compatibilidade...", "Sair"])
+                               "Verificar compatibilidade...", "Verificar atualizações...",
+                               "Sair"])
         prefs = _menu_find(model, "Preferências")
         self.assertIsNotNone(_menu_find(prefs[2], "Exportar preferências..."))
         self.assertIsNotNone(_menu_find(prefs[2], "Importar preferências..."))

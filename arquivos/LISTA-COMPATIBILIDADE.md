@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.15).
+Atualizada a cada etapa (versão do programa: 2.16).
+
+> **Nota da 2.16:** esta versão só mexeu na interface e na verificação de atualizações sob demanda (ações por aparelho na janela de Configurações, painel de status no clique esquerdo do widget, botões de silêncio temporário nas Configurações e o item "Verificar atualizações..."); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 
 > **Nota da 2.15:** esta versão só mexeu na interface e nas preferências (autonomia estimada em uso de bateria, silêncio temporário e horário silencioso, opções de aparência/ordem manual e assistente "Meu aparelho não aparece" que gera o mesmo relatório de compatibilidade); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 

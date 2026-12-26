@@ -14,6 +14,8 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import traceback
+import urllib.error
+import urllib.request
 
 import logi_hid as hid
 import pystray
@@ -48,6 +50,12 @@ QUIET_DEFAULT_START = 22 * 60       # 22:00
 QUIET_DEFAULT_END = 7 * 60          # 07:00
 SNOOZE_PRESETS = ((60, "Silenciar por 1 hora"), (8 * 60, "Silenciar por 8 horas"),
                   (None, "Silenciar até amanhã (08:00)"))
+SHORT_KIND_LABELS = {"headset": "Fone", "mouse": "Mouse", "keyboard": "Teclado",
+                     "gamepad": "Controle", "other": "Outro"}
+GITHUB_REPO = "Manhanizika/Logi-Bateria"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
+LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+UPDATE_TIMEOUT = 8
 
 
 def hex_to_rgb(h):
@@ -299,6 +307,525 @@ class Config:
         self.data["sort"] = "manual"
         self.save()
         return True
+
+
+def apply_device_rename(cfg, name, text):
+    """Aplica o nome exibido; vazio ou igual ao original volta ao nome original."""
+    clean = (text or "").strip()
+    if not clean or clean == str(name):
+        cfg.set_name(name, "")
+    else:
+        cfg.set_name(name, clean)
+    return cfg.display_name(name)
+
+
+def notify_monitor_update(m):
+    """Chama m.on_update (se existir) para redesenhar o widget após uma ação."""
+    cb = getattr(m, "on_update", None)
+    if cb:
+        try:
+            cb()
+        except Exception as e:
+            log_error("atualizar após ação falhou:", e)
+
+
+# --------------------------------------------------------------------------
+# Verificação de atualizações (somente sob demanda, sem checagem em segundo plano)
+# --------------------------------------------------------------------------
+
+SHA256_RE = re.compile(r"(?i)sha-?256[^0-9a-f]{0,40}([0-9a-f]{64})")
+
+
+def parse_version(text):
+    """'v2.16' / '2.16.0.0' -> tupla de inteiros (vazia se inválido)."""
+    if not isinstance(text, str):
+        return ()
+    nums = re.findall(r"\d+", text.strip())
+    if not nums:
+        return ()
+    return tuple(int(x) for x in nums[:4])
+
+
+def is_newer_version(candidate, current=APP_VERSION):
+    """True se `candidate` for uma versão mais nova que `current`."""
+    a, b = parse_version(candidate), parse_version(current)
+    if not a or not b:
+        return False
+    n = max(len(a), len(b))
+    a += (0,) * (n - len(a))
+    b += (0,) * (n - len(b))
+    return a > b
+
+
+def extract_release_info(payload, current=APP_VERSION):
+    """Extrai versão, link, notas e SHA-256 de uma resposta da API do GitHub."""
+    if not isinstance(payload, dict):
+        payload = {}
+    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+    version = tag[1:] if tag[:1] in ("v", "V") else tag
+    url = str(payload.get("html_url") or "").strip()
+    if not url and tag:
+        url = f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}"
+    url = url or RELEASES_URL
+    notes = str(payload.get("body") or "")
+    exe_sha = rar_sha = None
+    names = []
+    assets = payload.get("assets")
+    if isinstance(assets, list):
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name") or "")
+            names.append(name)
+            digest = str(asset.get("digest") or asset.get("sha256") or "").strip()
+            sha = None
+            if digest.lower().startswith("sha256:"):
+                sha = digest.split(":", 1)[1].strip().lower()
+            elif re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+                sha = digest.lower()
+            if not sha:
+                continue
+            low = name.lower()
+            if low.endswith(".exe") and exe_sha is None:
+                exe_sha = sha
+            elif low.endswith(".rar") and rar_sha is None:
+                rar_sha = sha
+    if not exe_sha or not rar_sha:
+        found = [m.group(1).lower() for m in SHA256_RE.finditer(notes)]
+        if not found:
+            found = [m.group(1).lower() for m in SHA256_RE.finditer(
+                str(payload.get("body") or ""))]
+        if not exe_sha and found:
+            exe_sha = found[0]
+        if not rar_sha and len(found) > 1:
+            rar_sha = found[1]
+    return {
+        "tag": tag,
+        "version": version or tag,
+        "url": url,
+        "notes": notes,
+        "assets": names,
+        "exe_sha256": exe_sha,
+        "rar_sha256": rar_sha,
+        "sha256": exe_sha or rar_sha,
+        "current": current,
+        "newer": is_newer_version(tag or version, current),
+    }
+
+
+def format_update_message(info):
+    """Texto exibido ao usuário após 'Verificar atualizações...'."""
+    info = info if isinstance(info, dict) else {}
+    if not info.get("ok", False):
+        detail = info.get("error") or "falha desconhecida"
+        return ("Não foi possível verificar atualizações agora.\n"
+                f"Detalhe: {detail}\n"
+                f"Página de versões: {info.get('url') or RELEASES_URL}\n\n"
+                "A consulta é feita somente quando você clica; nada é verificado em "
+                "segundo plano nem enviado pelo Logi Bateria.")
+    current = info.get("current") or APP_VERSION
+    latest = info.get("version") or info.get("tag") or "?"
+    if info.get("newer"):
+        head = f"Atualização disponível: versão {latest} (você tem {current})."
+    else:
+        head = f"Você já está na versão mais recente ({current})."
+    lines = [head, f"Página da versão: {info.get('url') or RELEASES_URL}"]
+    exe_sha = info.get("exe_sha256") or info.get("sha256")
+    rar_sha = info.get("rar_sha256")
+    if exe_sha:
+        lines.append(f"LogiBateria.exe SHA-256: {exe_sha}")
+    if rar_sha:
+        lines.append(f"LogiBateria.rar SHA-256: {rar_sha}")
+    if not exe_sha and not rar_sha:
+        lines.append("SHA-256: a release não informou o hash dos arquivos.")
+    notes = (info.get("notes") or "").strip()
+    if notes:
+        if len(notes) > 700:
+            notes = notes[:697].rstrip() + "..."
+        lines.extend(["", "Novidades:", notes])
+    lines.extend(["", "A consulta é feita somente agora, ao clicar; nada é verificado em "
+                      "segundo plano nem enviado pelo Logi Bateria."])
+    return "\n".join(lines)
+
+
+def fetch_latest_release(current=APP_VERSION, opener=None, timeout=UPDATE_TIMEOUT):
+    """Consulta a última release no GitHub (uso manual). Nunca levanta exceção."""
+    opener = opener or urllib.request.urlopen
+    req = urllib.request.Request(
+        LATEST_RELEASE_API,
+        headers={"User-Agent": f"LogiBateria/{current}",
+                 "Accept": "application/vnd.github+json"})
+    try:
+        with opener(req, timeout=timeout) as resp:
+            raw = resp.read()
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", "replace")
+        payload = json.loads(raw)
+        info = extract_release_info(payload, current)
+        info["ok"] = True
+        return info
+    except Exception as e:
+        log_error("verificar atualizações falhou:", e)
+        return {"ok": False, "error": str(e), "current": current, "url": RELEASES_URL}
+
+
+_UPDATE_LOCK = threading.Lock()
+_UPDATE_RUNNING = False
+
+
+def check_updates_async(on_done=None):
+    """Verifica atualizações em segundo plano só depois de um clique manual."""
+    global _UPDATE_RUNNING
+    with _UPDATE_LOCK:
+        if _UPDATE_RUNNING:
+            return False
+        _UPDATE_RUNNING = True
+
+    def run():
+        global _UPDATE_RUNNING
+        info = None
+        try:
+            info = fetch_latest_release()
+            if on_done:
+                on_done(info)
+            else:
+                show_message(format_update_message(info), "Verificar atualizações")
+        except Exception as e:
+            log_error("verificar atualizações (aviso) falhou:", e)
+            if on_done:
+                try:
+                    on_done({"ok": False, "error": str(e), "current": APP_VERSION,
+                             "url": RELEASES_URL})
+                except Exception:
+                    pass
+        finally:
+            with _UPDATE_LOCK:
+                _UPDATE_RUNNING = False
+
+    threading.Thread(target=run, daemon=True, name="verificar-atualizacoes").start()
+    return True
+
+
+# --------------------------------------------------------------------------
+# Painel de status ao clicar no widget
+# --------------------------------------------------------------------------
+
+def device_status_entries(m, now=None):
+    """Cartões do painel de status: um por aparelho visível no widget."""
+    now = time.time() if now is None else float(now)
+    entries = []
+    for name, r in m.ordered_devices():
+        stale = (now - r.seen) > STALE_AFTER
+        charging = bool(r.charging) and not stale
+        eta = None
+        if stale:
+            eta_text = "Sem resposta recente"
+        elif r.charging:
+            try:
+                eta = m.charge_eta(name, r, now)
+            except Exception:
+                eta = None
+            if eta is not None:
+                eta_text = f"Carregando · {format_eta_text(eta)}"
+            elif r.pct is not None and r.pct < 100:
+                eta_text = "Carregando · calculando..."
+            else:
+                eta_text = "Carregando"
+        else:
+            fn = getattr(m, "discharge_eta", None)
+            try:
+                eta = fn(name, r, now) if fn else None
+            except Exception:
+                eta = None
+            eta_text = (f"Autonomia estimada · {format_eta_text(eta)}"
+                        if eta is not None else "Sem estimativa de tempo")
+        try:
+            when = time.strftime("%H:%M", time.localtime(r.seen))
+        except Exception:
+            when = "?"
+        source = getattr(r, "source", "") or ""
+        last_read = f"Última leitura: {when}"
+        if source:
+            last_read += f" · {source}"
+        if stale:
+            last_read += " (desatualizada)"
+        try:
+            threshold = m.threshold(name)
+        except Exception:
+            threshold = LOW_BATTERY
+        low = (r.pct is not None and not charging and r.pct <= threshold)
+        entries.append({
+            "name": name, "display": m.display(name), "kind": m.kind_of(name),
+            "pct": r.pct, "charging": charging, "stale": stale, "low": low,
+            "eta": eta, "eta_text": eta_text, "seen": r.seen, "when": when,
+            "source": source, "last_read": last_read,
+        })
+    return entries
+
+
+def status_panel_key(entries):
+    """Chave para saber se o painel precisa ser redesenhado."""
+    return tuple((e.get("name"), e.get("display"), e.get("kind"), e.get("pct"),
+                  e.get("charging"), e.get("stale"), e.get("low"), e.get("eta"),
+                  e.get("eta_text"), e.get("last_read")) for e in entries)
+
+
+_STATUS_LOCK = threading.Lock()
+_STATUS_OPEN = False
+
+
+def open_status_panel(m, n_monitors=0):
+    """Abre o painel de status (Tk em thread própria). True se abriu."""
+    global _STATUS_OPEN
+    with _STATUS_LOCK:
+        if _STATUS_OPEN:
+            return False
+        _STATUS_OPEN = True
+
+    def run():
+        global _STATUS_OPEN
+        root = None
+        try:
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+            root = tk.Tk()
+            pal = settings_palette(apps_are_dark())
+            try:
+                dpi = root.winfo_fpixels("1i")
+                scale = max(1.0, dpi / 96.0)
+                root.tk.call("tk", "scaling", dpi / 72.0)
+            except Exception:
+                scale = 1.0
+
+            def px(n):
+                return max(1, int(round(n * scale)))
+
+            families = set(tkfont.families(root))
+            family = "Segoe UI" if "Segoe UI" in families else "TkDefaultFont"
+
+            def font(size, weight="normal"):
+                return (family, size, weight) if weight != "normal" else (family, size)
+
+            def to_photo(img):
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode("ascii"))
+
+            def mkbtn(parent, text, command, primary=False):
+                b = tk.Button(
+                    parent, text=text, command=command,
+                    font=font(9, "bold" if primary else "normal"),
+                    bg=pal["accent"] if primary else pal["btn"],
+                    fg=pal["accent_text"] if primary else pal["text"],
+                    activebackground=pal["accent_hover"] if primary else pal["hover"],
+                    activeforeground=pal["accent_text"] if primary else pal["text"],
+                    disabledforeground=pal["muted"], relief="flat", bd=0,
+                    highlightthickness=1,
+                    highlightbackground=pal["accent"] if primary else pal["border"],
+                    highlightcolor=pal["accent"], padx=px(10), pady=px(5), cursor="hand2")
+                return b
+
+            sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+            try:
+                ptr_x, ptr_y = root.winfo_pointerxy()
+            except Exception:
+                ptr_x, ptr_y = sw - px(120), sh - px(80)
+            state = {"closed": False, "key": None}
+
+            root.title("Logi Bateria — Status")
+            root.configure(bg=pal["bg"])
+            root.resizable(False, False)
+            try:
+                root.attributes("-topmost", True)
+                root.after(900, lambda: _safe_topmost(root))
+            except Exception:
+                pass
+
+            header = tk.Frame(root, bg=pal["bg"])
+            header.pack(fill="x", padx=px(16), pady=(px(14), px(6)))
+            tk.Label(header, text="Logi Bateria", bg=pal["bg"], fg=pal["text"],
+                     font=font(13, "bold"), anchor="w").pack(fill="x")
+            tk.Label(header, text="Status dos aparelhos", bg=pal["bg"], fg=pal["muted"],
+                     font=font(9), anchor="w").pack(fill="x", pady=(px(2), 0))
+
+            content = tk.Frame(root, bg=pal["bg"])
+            content.pack(fill="both", expand=True, padx=px(14))
+
+            footer = tk.Frame(root, bg=pal["bg"])
+            footer.pack(fill="x", padx=px(14), pady=(px(6), px(12)))
+
+            def close():
+                state["closed"] = True
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+
+            def open_settings():
+                close()
+                open_settings_window(m, n_monitors)
+
+            def resize():
+                try:
+                    root.update_idletasks()
+                    w = px(440)
+                    h = min(max(root.winfo_reqheight(), px(170)), max(px(240), sh - px(70)))
+                    x = int(max(px(8), min(sw - w - px(8), ptr_x - w + px(40))))
+                    y = int(max(px(8), min(sh - h - px(8), ptr_y - h - px(12))))
+                    root.geometry(f"{w}x{h}+{x}+{y}")
+                except Exception:
+                    pass
+
+            def render_cards(entries=None):
+                for child in content.winfo_children():
+                    child.destroy()
+                if entries is None:
+                    entries = device_status_entries(m)
+                if not entries:
+                    card = tk.Frame(content, bg=pal["card"], highlightbackground=pal["border"],
+                                    highlightthickness=1)
+                    card.pack(fill="x", pady=(px(4), px(8)))
+                    tk.Label(card, text="Nenhum aparelho visível agora.", bg=pal["card"],
+                             fg=pal["text"], font=font(10, "bold"), anchor="w").pack(
+                        fill="x", padx=px(14), pady=(px(12), px(2)))
+                    tk.Label(card, text="Use o botão direito no widget (menu completo) ou abra "
+                                        "as Configurações para mostrar aparelhos ocultos.",
+                             bg=pal["card"], fg=pal["muted"], font=font(8), anchor="w",
+                             justify="left", wraplength=px(390)).pack(
+                        fill="x", padx=px(14), pady=(0, px(12)))
+                    return
+                for e in entries:
+                    card = tk.Frame(content, bg=pal["card"], highlightbackground=pal["border"],
+                                    highlightthickness=1)
+                    card.pack(fill="x", pady=(0, px(9)))
+                    inner = tk.Frame(card, bg=pal["card"])
+                    inner.pack(fill="x", padx=px(13), pady=px(11))
+
+                    top = tk.Frame(inner, bg=pal["card"])
+                    top.pack(fill="x")
+                    if e["stale"]:
+                        color = (150, 150, 150)
+                    elif e["charging"]:
+                        color = (70, 150, 255)
+                    elif e["low"]:
+                        color = (225, 85, 85)
+                    else:
+                        color = (0x4C, 0xC2, 0xFF) if apps_are_dark() else (0x0F, 0x6C, 0xBD)
+                    try:
+                        icon_ph = to_photo(draw_icon(e["kind"], px(24), color))
+                        il = tk.Label(top, image=icon_ph, bg=pal["card"])
+                        il.image = icon_ph
+                        il.pack(side="left", padx=(0, px(10)))
+                    except Exception:
+                        pass
+                    left = tk.Frame(top, bg=pal["card"])
+                    left.pack(side="left", fill="x", expand=True)
+                    tk.Label(left, text=e["display"], bg=pal["card"], fg=pal["text"],
+                             font=font(10, "bold"), anchor="w").pack(anchor="w")
+                    tk.Label(left, text=e["eta_text"], bg=pal["card"],
+                             fg=pal["muted"] if not e["charging"] else pal["accent"],
+                             font=font(8), anchor="w").pack(anchor="w", pady=(px(2), 0))
+                    pct_text = "--" if e["pct"] is None else f"{e['pct']}%"
+                    if e["charging"]:
+                        pct_text += " ⚡"
+                    tk.Label(top, text=pct_text, bg=pal["card"],
+                             fg=("#B4B4B4" if e["stale"] else
+                                 ("#FF8080" if e["low"] else pal["text"])),
+                             font=font(15, "bold")).pack(side="right", anchor="n")
+
+                    tk.Label(inner, text=e["last_read"], bg=pal["card"], fg=pal["muted"],
+                             font=font(8), anchor="w").pack(fill="x", pady=(px(7), px(7)))
+
+                    row = tk.Frame(inner, bg=pal["card"])
+                    row.pack(fill="x")
+                    name = e["name"]
+
+                    def test_reading(n=name):
+                        test_device_async(m, n)
+
+                    def hide(n=name):
+                        if not m.config.is_hidden(n):
+                            m.config.toggle_hidden(n)
+                        notify_monitor_update(m)
+                        refresh_now()
+
+                    def rename(n=name, current=e["display"]):
+                        from tkinter import simpledialog
+                        try:
+                            text = simpledialog.askstring(
+                                "Renomear dispositivo",
+                                f"Nome a exibir no lugar de:\n{n}", initialvalue=current,
+                                parent=root)
+                        except Exception as ex:
+                            log_error("renomear pelo painel falhou:", ex)
+                            return
+                        if text is None:
+                            return
+                        apply_device_rename(m.config, n, text)
+                        notify_monitor_update(m)
+                        refresh_now()
+
+                    mkbtn(row, "Testar leitura", test_reading).pack(side="left")
+                    mkbtn(row, "Ocultar", hide).pack(side="left", padx=(px(6), 0))
+                    mkbtn(row, "Renomear...", rename).pack(side="left", padx=(px(6), 0))
+
+            def refresh_now():
+                entries = device_status_entries(m)
+                state["key"] = status_panel_key(entries)
+                render_cards(entries)
+                resize()
+
+            def poll():
+                if state["closed"]:
+                    return
+                try:
+                    entries = device_status_entries(m)
+                    key = status_panel_key(entries)
+                    if key != state["key"]:
+                        state["key"] = key
+                        render_cards(entries)
+                        resize()
+                    root.after(1000, poll)
+                except Exception:
+                    pass
+
+            tk.Label(footer, text="Botão direito no widget: menu completo.",
+                     bg=pal["bg"], fg=pal["muted"], font=font(8), anchor="w").pack(
+                fill="x", pady=(0, px(6)))
+            bar = tk.Frame(footer, bg=pal["bg"])
+            bar.pack(fill="x")
+            mkbtn(bar, "Configurações...", open_settings, primary=True).pack(side="left")
+            mkbtn(bar, "Fechar", close).pack(side="right")
+
+            root.protocol("WM_DELETE_WINDOW", close)
+            root.bind("<Escape>", lambda e: close())
+            root.bind("<F5>", lambda e: m.refresh.set())
+            refresh_now()
+            root.after(1000, poll)
+            root.mainloop()
+            root = None
+            gc.collect()
+        except Exception as e:
+            log_error("painel de status falhou:", e)
+        finally:
+            with _STATUS_LOCK:
+                _STATUS_OPEN = False
+
+    threading.Thread(target=run, daemon=True, name="painel-status").start()
+    return True
+
+
+def _safe_topmost(root):
+    try:
+        root.attributes("-topmost", False)
+        root.lift()
+    except Exception:
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -1326,6 +1853,7 @@ _SETTINGS_OPEN = False
 
 SETTINGS_SECTIONS = (
     ("aparencia", "Aparência", "\uE790"),
+    ("dispositivos", "Dispositivos", "\uE772"),
     ("avisos", "Avisos", "\uEA8F"),
     ("atalhos", "Atalhos", "\uE765"),
     ("preferencias", "Preferências", "\uE713"),
@@ -1333,6 +1861,7 @@ SETTINGS_SECTIONS = (
 )
 SETTINGS_PAGE_INFO = {
     "aparencia": ("Aparência", "Como o widget aparece na barra de tarefas"),
+    "dispositivos": ("Dispositivos", "Ações por aparelho, ordem manual e assistente"),
     "avisos": ("Avisos", "Escolha quando e como o Logi Bateria avisa você"),
     "atalhos": ("Atalhos", "Combinações globais para controlar o app pelo teclado"),
     "preferencias": ("Preferências", "Exporte, importe ou acesse seus dados"),
@@ -1484,7 +2013,7 @@ class _SettingsToggle(tk.Canvas):
 class _SettingsSegmented(tk.Frame):
     """Escolha exclusiva em botões lado a lado (estilo segmentado moderno)."""
 
-    def __init__(self, master, win, options, value, command, disabled=False):
+    def __init__(self, master, win, options, value, command, disabled=False, compact=False):
         self.win = win
         self.value = value
         self.command = command
@@ -1496,8 +2025,8 @@ class _SettingsSegmented(tk.Frame):
         for val, label in options:
             b = tk.Button(self, text=label, bd=0, relief="flat", highlightthickness=1,
                           highlightbackground=p["track"], highlightcolor=p["accent"],
-                          padx=win.px(12), pady=win.px(5), cursor="hand2",
-                          command=lambda v=val: self.select(v))
+                          padx=win.px(6 if compact else 12), pady=win.px(3 if compact else 5),
+                          cursor="hand2", command=lambda v=val: self.select(v))
             b.pack(side="left", padx=win.px(2), pady=win.px(2))
             b.bind("<Enter>", lambda e, v=val: self._hover(v, True))
             b.bind("<Leave>", lambda e, v=val: self._hover(v, False))
@@ -1702,6 +2231,8 @@ class SettingsWindow:
         self._hk_rows = {}
         self._hk_status_lbl = None
         self._sobre_msg = None
+        self._update_msg = None
+        self._update_running = False
         self._compat_running = False
         self._nav_items = {}
         self._build()
@@ -1923,6 +2454,7 @@ class SettingsWindow:
         self._hk_rows = {}
         self._hk_status_lbl = None
         self._sobre_msg = None
+        self._update_msg = None
         self._paint_nav()
         title, sub = SETTINGS_PAGE_INFO[key]
         self.title_lbl.configure(text=title)
@@ -1954,6 +2486,7 @@ class SettingsWindow:
         self._prefs_msg = None
         self._hk_status_lbl = None
         self._sobre_msg = None
+        self._update_msg = None
         self._nav_items.clear()
         self._hk_rows.clear()
         self._imgs.clear()
@@ -2216,6 +2749,200 @@ class SettingsWindow:
         self.show_page("aparencia")
         self._changed()
 
+    def _rename_device_dialog(self, name):
+        from tkinter import simpledialog
+        try:
+            text = simpledialog.askstring(
+                "Renomear dispositivo",
+                f"Nome a exibir no lugar de:\n{name}\n\nDeixe em branco para usar o nome original.",
+                initialvalue=self.cfg.display_name(name), parent=self.root)
+        except Exception as e:
+            log_error("renomear aparelho falhou:", e)
+            return
+        if text is None:
+            return
+        apply_device_rename(self.cfg, name, text)
+        self.show_page("dispositivos")
+        self._changed()
+
+    def _reset_device_name(self, name):
+        self.cfg.set_name(name, "")
+        self.show_page("dispositivos")
+        self._changed()
+
+    def _toggle_device_hidden(self, name):
+        self.cfg.toggle_hidden(name)
+        self.show_page("dispositivos")
+        self._changed()
+
+    def _move_device(self, name, delta):
+        try:
+            names = [n for n, _ in self.m.ordered_devices()]
+        except Exception:
+            names = []
+        if self.cfg.move_device(name, names, delta):
+            self.show_page("dispositivos")
+            self._changed()
+
+    def _use_general_threshold(self, name):
+        self.cfg.set_threshold(name, None)
+        self.show_page("dispositivos")
+        self._changed()
+
+    def _page_dispositivos(self):
+        p = self.pal
+        px = self.px
+        wrap = self._page_wrap()
+        cfg = self.cfg
+        device_commits = []
+
+        def flush_devices():
+            for commit in device_commits:
+                commit()
+
+        self._flush = flush_devices
+
+        _, body = self._card(wrap, "Assistente de compatibilidade",
+                             "Se algum aparelho não aparece no widget, siga um passo a passo "
+                             "com dicas de conexão e, no final, gere o relatório para enviar "
+                             "ao projeto.")
+        self._button(body, "Meu aparelho não aparece...",
+                     lambda: open_troubleshoot_assistant(), primary=True).pack(anchor="w")
+
+        try:
+            names = list(self.m.config_device_names())
+        except Exception:
+            names = []
+
+        if not names:
+            _, body = self._card(wrap, "Aparelhos",
+                                 "Nenhum aparelho conhecido ainda. Assim que o Logi Bateria "
+                                 "encontrar algum, as ações por aparelho aparecem aqui.")
+            return
+
+        try:
+            ordered_names = [n for n, _ in self.m.ordered_devices()]
+        except Exception:
+            ordered_names = []
+        try:
+            readings = dict(self.m.devices)
+        except Exception:
+            readings = {}
+
+        _, body = self._card(wrap, "Aparelhos",
+                             "Renomeie, mostre/oculte, escolha o ícone, teste a leitura, "
+                             "ajuste a ordem manual e o limite individual de cada aparelho. "
+                             "Tudo o que estiver aqui também continua no menu do widget.")
+        first_device = True
+        for name in names:
+            if not first_device:
+                tk.Frame(body, bg=p["border"], height=1).pack(fill="x", pady=px(14))
+            first_device = False
+            hidden = cfg.is_hidden(name)
+            r = readings.get(name)
+            try:
+                kind = self.m.kind_of(name)
+            except Exception:
+                kind = device_kind(name)
+            info = [f"Tipo: {KIND_LABELS.get(kind, kind)}"]
+            if name in cfg.data.get("names", {}):
+                info.append(f"Nome original: {name}")
+            if hidden:
+                info.append("Oculto do widget")
+            if r is not None:
+                try:
+                    when = time.strftime("%H:%M", time.localtime(r.seen))
+                except Exception:
+                    when = "?"
+                pct_txt = "--" if r.pct is None else f"{r.pct}%"
+                if r.charging:
+                    pct_txt += " ⚡"
+                info.append(f"Última leitura: {pct_txt} às {when}")
+            else:
+                info.append("Sem leitura recente")
+
+            tk.Label(body, text=cfg.display_name(name), bg=p["card"], fg=p["text"],
+                     font=self.font(11, "bold"), anchor="w").pack(fill="x")
+            tk.Label(body, text=" · ".join(info), bg=p["card"], fg=p["muted"],
+                     font=self.font(8), anchor="w", justify="left",
+                     wraplength=px(500)).pack(fill="x", pady=(px(2), px(8)))
+
+            row = tk.Frame(body, bg=p["card"])
+            row.pack(fill="x")
+            self._button(row, "Renomear...",
+                         lambda n=name: self._rename_device_dialog(n)).pack(side="left")
+            self._button(row, "Mostrar no widget" if hidden else "Ocultar do widget",
+                         lambda n=name: self._toggle_device_hidden(n)).pack(
+                side="left", padx=(px(6), 0))
+            self._button(row, "Testar leitura",
+                         lambda n=name: test_device_async(self.m, n)).pack(
+                side="left", padx=(px(6), 0))
+            if name in cfg.data.get("names", {}):
+                self._link(row, "Voltar ao nome original",
+                           lambda n=name: self._reset_device_name(n)).pack(side="right")
+
+            if not hidden and name in ordered_names:
+                idx = ordered_names.index(name)
+                row2 = tk.Frame(body, bg=p["card"])
+                row2.pack(fill="x", pady=(px(6), 0))
+                up = self._button(row2, "Mover para cima",
+                                  lambda n=name: self._move_device(n, -1))
+                down = self._button(row2, "Mover para baixo",
+                                    lambda n=name: self._move_device(n, 1))
+                if idx <= 0:
+                    up.configure(state="disabled", disabledforeground=p["muted"],
+                                 cursor="arrow")
+                if idx >= len(ordered_names) - 1:
+                    down.configure(state="disabled", disabledforeground=p["muted"],
+                                   cursor="arrow")
+                up.pack(side="left")
+                down.pack(side="left", padx=(px(6), 0))
+
+            tk.Frame(body, bg=p["border"], height=1).pack(fill="x", pady=(px(10), px(9)))
+            tk.Label(body, text="Ícone", bg=p["card"], fg=p["text"],
+                     font=self.font(10), anchor="w").pack(fill="x")
+            tk.Label(body, text="Ícone exibido no widget para este aparelho.",
+                     bg=p["card"], fg=p["muted"], font=self.font(8), anchor="w").pack(
+                fill="x", pady=(px(1), px(6)))
+            icon_opts = [(None, "Automático")] + [
+                (k, SHORT_KIND_LABELS.get(k, KIND_LABELS.get(k, k))) for k in KIND_ORDER]
+
+            def set_icon(v, n=name):
+                cfg.set_icon(n, v)
+                self._changed()
+
+            _SettingsSegmented(body, self, icon_opts, cfg.data["icons"].get(name),
+                               set_icon, compact=True).pack(anchor="w")
+
+            tk.Frame(body, bg=p["border"], height=1).pack(fill="x", pady=(px(10), px(9)))
+            thr = tk.Frame(body, bg=p["card"])
+            thr.pack(fill="x")
+            tleft = tk.Frame(thr, bg=p["card"])
+            tleft.pack(side="left", fill="x", expand=True)
+            tk.Label(tleft, text="Limite de aviso", bg=p["card"], fg=p["text"],
+                     font=self.font(10), anchor="w").pack(anchor="w")
+            own = name in cfg.data.get("thresholds", {})
+            thr_hint = (f"Limite individual: {cfg.threshold(name)}%" if own
+                        else f"Usando o limite geral ({cfg.data['low_threshold']}%)")
+            hint_lbl = tk.Label(tleft, text=thr_hint, bg=p["card"], fg=p["muted"],
+                                font=self.font(8), anchor="w", justify="left")
+            hint_lbl.pack(anchor="w", pady=(px(2), 0))
+            tright = tk.Frame(thr, bg=p["card"])
+            tright.pack(side="right", anchor="n", padx=(px(12), 0))
+
+            def set_dev(v, n=name, h=hint_lbl):
+                cfg.set_threshold(n, int(v))
+                h.configure(text=f"Limite individual: {int(v)}%")
+                self._changed()
+
+            btn_gen = self._button(tright, "Usar limite geral",
+                                   lambda n=name: self._use_general_threshold(n),
+                                   padx=9, pady=4)
+            btn_gen.pack(side="right", padx=(px(6), 0))
+            dev_stepper = _SettingsStepper(tright, self, cfg.threshold(name), set_dev)
+            dev_stepper.pack(side="right")
+            device_commits.append(dev_stepper.commit)
+
     def _page_avisos(self):
         p = self.pal
         px = self.px
@@ -2271,13 +2998,38 @@ class SettingsWindow:
 
             self._button(r["right"], "Reativar agora", reactivate).pack(side="left")
 
+        def snooze_for(minutes):
+            cfg.snooze(minutes)
+            self.show_page("avisos")
+            self._changed()
+
+        def snooze_tomorrow():
+            cfg.snooze_until_tomorrow()
+            self.show_page("avisos")
+            self._changed()
+
+        snooze_box = tk.Frame(body, bg=p["card"])
+        snooze_box.pack(fill="x", pady=(px(10), 0))
+        tk.Label(snooze_box, text="Silenciar temporariamente", bg=p["card"], fg=p["text"],
+                 font=self.font(9), anchor="w").pack(anchor="w")
+        snooze_btns = tk.Frame(snooze_box, bg=p["card"])
+        snooze_btns.pack(fill="x", pady=(px(6), 0))
+        for minutes, label in SNOOZE_PRESETS:
+            if minutes is None:
+                cmd = snooze_tomorrow
+            else:
+                cmd = (lambda mins=minutes: snooze_for(mins))
+            self._button(snooze_btns, label, cmd, padx=9, pady=4).pack(side="left",
+                                                                       padx=(0, px(6)))
+
         def set_threshold(v):
             cfg.set("low_threshold", int(v))
             self._changed()
 
         r = self._setting(body, "Avisar para carregar em",
                           "Limite geral para todos os aparelhos (1 a 99%). "
-                          "O limite de cada aparelho fica no menu Avisos do widget.")
+                          "O limite individual de cada aparelho fica logo abaixo e na página "
+                          "Dispositivos.")
         stepper = _SettingsStepper(r["right"], self, cfg.data.get("low_threshold", LOW_BATTERY),
                                    set_threshold)
         stepper.pack(side="left")
@@ -2340,8 +3092,8 @@ class SettingsWindow:
         self._flush = flush_avisos
 
         _, body = self._card(wrap, "Por aparelho",
-                             "Escolha quais avisos cada aparelho pode disparar. O limite de cada "
-                             "um fica no menu Avisos do widget.")
+                             "Escolha quais avisos cada aparelho pode disparar e o limite de "
+                             "bateria individual de cada um.")
         try:
             names = list(self.m.config_device_names())
         except Exception:
@@ -2364,6 +3116,29 @@ class SettingsWindow:
 
                 _SettingsToggle(r["right"], self, cfg.enabled_raw(name, kind),
                                 toggle_dev).pack(side="left", padx=(0, px(4)))
+
+            lim = tk.Frame(body, bg=p["card"])
+            lim.pack(fill="x", pady=(px(7), 0))
+            tk.Label(lim, text="Limite individual", bg=p["card"], fg=p["muted"],
+                     font=self.font(8)).pack(side="left")
+
+            def use_general(n=name):
+                cfg.set_threshold(n, None)
+                self.show_page("avisos")
+                self._changed()
+
+            self._button(lim, f"Usar limite geral ({cfg.data['low_threshold']}%)",
+                         use_general, padx=9, pady=4).pack(side="right", padx=(px(8), 0))
+
+            def set_dev(v, n=name, hint_lbl=r["hint"]):
+                cfg.set_threshold(n, int(v))
+                if hint_lbl is not None:
+                    hint_lbl.configure(text=f"Avisar em {int(v)}% (limite individual)")
+                self._changed()
+
+            dev_stepper = _SettingsStepper(lim, self, cfg.threshold(name), set_dev)
+            dev_stepper.pack(side="right")
+            quiet_commits.append(dev_stepper.commit)
 
     def _reset_avisos(self):
         d = self.cfg.data
@@ -2657,6 +3432,20 @@ class SettingsWindow:
         r = self._setting(body, "Pasta de dados", APP_DIR)
         self._button(r["right"], "Abrir pasta", open_data_folder).pack(side="left")
 
+        def refresh_now():
+            try:
+                self.m.refresh.set()
+                self.flash("Leitura solicitada; os aparelhos devem atualizar em instantes.",
+                           self.pal["ok"], delay=3200)
+            except Exception as e:
+                log_error("atualizar agora falhou:", e)
+                self.flash("Não foi possível solicitar uma leitura.", self.pal["danger"],
+                           delay=3000)
+
+        r = self._setting(body, "Atualizar agora",
+                          "Faz uma nova leitura das fontes de bateria em segundo plano.")
+        self._button(r["right"], "Atualizar agora", refresh_now).pack(side="left")
+
     def _prefs_flash(self, text, kind="muted"):
         lbl = self._prefs_msg
         if lbl is None:
@@ -2759,6 +3548,25 @@ class SettingsWindow:
 
         body.bind("<Configure>", _wrap_msg)
 
+        _, body = self._card(wrap, "Atualizações",
+                             "Verifica no GitHub qual é a versão mais recente e mostra o link "
+                             "e o SHA-256 dos arquivos. A consulta é feita somente quando você "
+                             "clica; nada é verificado em segundo plano nem enviado pelo "
+                             "Logi Bateria.")
+        self._button(body, "Verificar atualizações...", self._run_update_check).pack(anchor="w")
+        self._update_msg = tk.Label(body, text="", bg=p["card"], fg=p["muted"],
+                                    font=self.font(8), anchor="w", justify="left",
+                                    wraplength=px(480))
+        self._update_msg.pack(fill="x", pady=(px(8), 0))
+
+        def _wrap_update(e):
+            try:
+                self._update_msg.configure(wraplength=max(px(200), e.width - px(2)))
+            except Exception:
+                pass
+
+        body.bind("<Configure>", _wrap_update)
+
     def _run_compat(self):
         if self._compat_running:
             return
@@ -2775,6 +3583,55 @@ class SettingsWindow:
                 log_error("relatório de compatibilidade falhou:", e)
 
         threading.Thread(target=work, daemon=True, name="compat-config").start()
+
+    def _run_update_check(self):
+        if self._update_running:
+            return
+        self._update_running = True
+        if self._update_msg is not None:
+            self._update_msg.configure(
+                text="Consultando a última versão no GitHub... nada é enviado.",
+                fg=self.pal["muted"])
+        state = {"result": None}
+
+        def work():
+            try:
+                state["result"] = fetch_latest_release()
+            except Exception as e:
+                log_error("verificar atualizações falhou:", e)
+                state["result"] = {"ok": False, "error": str(e), "current": APP_VERSION,
+                                   "url": RELEASES_URL}
+            else:
+                trace("atualizar", "consulta manual concluída")
+
+        threading.Thread(target=work, daemon=True, name="atualizacoes-config").start()
+
+        def poll():
+            if state["result"] is None:
+                if self._update_msg is None:
+                    self._update_running = False
+                    return
+                try:
+                    self.root.after(120, poll)
+                except Exception:
+                    self._update_running = False
+                return
+            info = state["result"]
+            self._update_running = False
+            if self._update_msg is None:
+                return
+            ok = bool(info.get("ok"))
+            color = self.pal["ok"] if ok and info.get("newer") else (
+                self.pal["muted"] if ok else self.pal["danger"])
+            try:
+                self._update_msg.configure(text=format_update_message(info), fg=color)
+            except Exception:
+                pass
+
+        try:
+            self.root.after(120, poll)
+        except Exception:
+            self._update_running = False
 
 
 def open_settings_window(m, n_monitors=0):
@@ -3436,6 +4293,7 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
          lambda: set_autostart(not autostart_enabled()), autostart_enabled()),
         ("item", "Verificar compatibilidade...",
          lambda: threading.Thread(target=open_compat_report, daemon=True).start(), None),
+        ("item", "Verificar atualizações...", lambda: check_updates_async(), None),
         ("item", "Sair", quit_cb, None),
     ]
     return model
@@ -3927,7 +4785,10 @@ if IS_WIN:
                     if msg == WM_MOUSELEAVE:
                         self._mouse_leave()
                         return 0
-                    if msg in (WM_LBUTTONUP, WM_RBUTTONUP):
+                    if msg == WM_LBUTTONUP:
+                        open_status_panel(self.m, n_monitors=len(self._taskbars()))
+                        return 0
+                    if msg == WM_RBUTTONUP:
                         self.show_menu()
                         return 0
                     if msg == self.msg_taskbar_created:

@@ -12,7 +12,7 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 ## Baixar e instalar
 
-1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.15.rar`).
+1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.16.rar`).
 2. Extraia o RAR. A pasta principal traz só `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\`.
 3. Dê duplo clique em **`instalar.bat`** — abre um assistente gráfico com escolha da pasta de instalação, atalho no Menu Iniciar, iniciar com o Windows e abrir ao concluir. Ele instala o Python 3.13 e as bibliotecas necessárias (precisa de internet na instalação; usa `winget`/`pip`) e preserva suas preferências com backup automático.
    - Sem interface: `instalar.bat --console` (modo console em 7 passos).
@@ -25,12 +25,14 @@ O manual completo está em [`arquivos/LEIA-ME.md`](arquivos/LEIA-ME.md). Histór
 
 ## O que ele faz
 
-- **Widget na barra de tarefas** com o ícone do tipo de aparelho (headset, mouse, teclado, controle) e a porcentagem; clique abre o menu. Também funciona no modo bandeja (`--tray`) e busca atualizações sozinho quando um aparelho é conectado.
+- **Widget na barra de tarefas** com o ícone do tipo de aparelho (headset, mouse, teclado, controle) e a porcentagem; o **clique esquerdo** abre o painel de status e o **clique direito** abre o menu completo. Também funciona no modo bandeja (`--tray`) e relê a bateria sozinho quando um aparelho é conectado.
 - **Tempos estimados:** enquanto um aparelho carrega, o tooltip e o menu mostram quanto falta para 100% (ex.: `⚡ (carregando, ≈35 min restantes)`); usando bateria, mostram a autonomia estimada (ex.: `🔋 (≈4 h 30 min restantes)`), sempre com `≈` e só depois de histórico suficiente. O widget no modo completo mostra um sufixo curto (ex.: `≈35m` ou `≈4h30m`), que pode ser desligado em *Aparência → Mostrar tempo estimado no widget*. O modo compacto continua só com ícone e barra.
 - **Vários aparelhos:** Logitech (HID++ e HID padrão, incluindo mouses, teclados e headsets), HyperX, 8BitDo (D-input e dongles), Bluetooth/BLE (incluindo QCY), controles Xbox e compatíveis (WGI/XInput), mouses Attack Shark, Darmoshark, Havit e genéricos.
 - **JBL Quantum, Sony (DualSense/DualShock 4), Nintendo (Pro Controller/Joy-Con), Razer, Corsair e SteelSeries:** leitura própria, somente leitura — **implementado, não verificado em hardware real**; podem precisar de ajuste. Envie o relatório de **Verificar compatibilidade...** se algum modelo não aparecer.
-- **Janela Configurações...** com navegação lateral (*Aparência*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro automático e pré-visualização ao vivo do widget: modo compacto, tempo estimado no widget, animar carga, tamanho, ordenação (ícone, menor bateria, nome ou ordem manual), intervalo, cores, estilo das notificações, silenciar avisos, limite de aviso, horário silencioso e **Testar aviso**.
-- **Avisos mais práticos:** no menu *Avisos*, **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)**, além do horário silencioso opcional (padrão 22:00–07:00) que pode manter o aviso de bateria baixa. Em *Dispositivos → Meu aparelho não aparece...*, um assistente de 4 passos gera o relatório de compatibilidade para enviar na issue do projeto.
+- **Janela Configurações...** com navegação lateral (*Aparência*, *Dispositivos*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro automático e pré-visualização ao vivo do widget: modo compacto, tempo estimado no widget, animar carga, tamanho, ordenação (ícone, menor bateria, nome ou ordem manual), intervalo, cores, estilo das notificações, silenciar avisos, limite de aviso, horário silencioso, **Testar aviso** e, em *Dispositivos*, todas as ações por aparelho (renomear, mostrar/ocultar, ícone, testar leitura, mover para cima/baixo e limite individual) e o assistente **Meu aparelho não aparece...**. Os botões de silêncio temporário e o limite individual também ficam em *Avisos*.
+- **Avisos mais práticos:** no menu *Avisos* (e em *Configurações → Avisos*), **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)**, além do horário silencioso opcional (padrão 22:00–07:00) que pode manter o aviso de bateria baixa. Em *Dispositivos → Meu aparelho não aparece...*, um assistente de 4 passos gera o relatório de compatibilidade para enviar na issue do projeto.
+- **Atualizações sob demanda:** os itens **Verificar atualizações...** no menu e em *Sobre* consultam a última release do GitHub somente quando clicados (sem checagem em segundo plano) e mostram link, comparação de versão e SHA-256 dos arquivos; nada do usuário é enviado.
+- **Painel de status:** o clique esquerdo no widget mostra um cartão por aparelho com ícone, porcentagem, tempo estimado, última leitura e botões rápidos (Testar leitura, Ocultar, Renomear...), além do acesso às Configurações.
 - **Atalhos globais opcionais:** `Ctrl+Alt+B` atualiza agora e `Ctrl+Alt+C` alterna o modo compacto (podem ser trocados ou desligados).
 - **Exportar/Importar preferências** em JSON (a exportação mascara MACs e seriais).
 - **Diagnóstico:** `--compat` gera `compatibilidade.txt` e `diagnostico.json`; `--json` imprime o diagnóstico estruturado; `--trace` mostra tempos e detalhes de leitura.
@@ -65,7 +67,7 @@ Requisitos: Windows 10/11 64 bits e **Python 3.13** (o `hidapi` ainda não tem p
 ```powershell
 cd arquivos
 python -m pip install -r requirements.txt
-python -X utf8 -m unittest discover -s tests -v      # 123 testes
+python -X utf8 -m unittest discover -s tests -v      # 134 testes
 python -X utf8 logi_bateria.py                       # roda a partir do código
 ```
 
@@ -75,6 +77,6 @@ Os `.ps1` do instalador precisam ficar em **UTF-8 com BOM** (o Windows PowerShel
 
 ## Versão
 
-Atual: **2.15** — mostra a autonomia estimada enquanto a bateria está em uso, ganha silêncio temporário e horário silencioso nos avisos, opções de aparência (tempo no widget, animar carga e ordem manual) e o assistente "Meu aparelho não aparece". Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
+Atual: **2.16** — traz todas as ações por aparelho para a janela de Configurações (nova página *Dispositivos*), abre um painel de status ao clicar no widget, leva os botões de silêncio temporário para as Configurações e verifica atualizações sob demanda com link e SHA-256. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
 
 Sem garantia. Use por sua conta e risco.

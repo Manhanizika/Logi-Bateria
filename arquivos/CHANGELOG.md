@@ -1,5 +1,27 @@
 # Histórico de versões — Logi Bateria
 
+## 2.16 — Ações nas Configurações, painel de status e atualização sob demanda
+
+### Configurações com todas as ações
+- Nova seção **Dispositivos** (entre Aparência e Avisos) na janela de Configurações. No card **Assistente de compatibilidade** fica o botão **Meu aparelho não aparece...**.
+- No card **Aparelhos**, cada aparelho conhecido reúne as ações que antes só existiam no menu do widget: **Renomear...** (com **Voltar ao nome original**), **Mostrar no widget** / **Ocultar do widget**, **Testar leitura**, **Ícone** (Automático, Fone, Mouse, Teclado, Controle ou Outro), **Mover para cima** / **Mover para baixo** (ativa a ordem manual) e o **limite de aviso individual** por aparelho, com **Usar limite geral**.
+- Em **Avisos**, os botões **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)** passam a ficar também dentro das Configurações, junto do card **Por aparelho** com o limite individual (ajuste passo a passo e "Usar limite geral") e os avisos de bateria baixa/carregada.
+- Em **Preferências**, novo atalho **Atualizar agora** para forçar uma leitura.
+
+### Painel de status ao clicar no widget
+- O **clique esquerdo** no widget agora abre um painel de status (janela Tk própria) em vez do menu nativo comprido. Cada aparelho visível aparece em um cartão com ícone, porcentagem, estado (carregando com tempo estimado ou autonomia estimada), última leitura e fonte.
+- Cada cartão traz os botões rápidos **Testar leitura**, **Ocultar** e **Renomear...**; o rodapé tem **Configurações...** e **Fechar** (também fecha com `Esc`, e `F5` solicita nova leitura). O painel se atualiza a cada segundo enquanto aberto.
+- O **clique direito** continua abrindo o menu completo (nativo) com todas as opções.
+
+### Verificação de atualizações sob demanda
+- Novo item **Verificar atualizações...** no menu superior (depois de **Verificar compatibilidade...**) e botão equivalente na página **Sobre** das Configurações.
+- A consulta à API pública de releases do GitHub só acontece quando o usuário clica: não há verificação automática nem em segundo plano. Timeout de 8 segundos e comparação numérica de versão (`parse_version`/`is_newer_version`).
+- O resultado mostra se há versão mais nova, o link da release, até 700 caracteres das notas e o **SHA-256** dos arquivos `.exe` e `.rar` (lidos do campo `digest` dos assets da API ou, como alternativa, do texto da release). Em caso de falha, explica o erro e aponta a página de releases. Nenhum dado do usuário é enviado; a requisição é um GET anônimo (`User-Agent: LogiBateria/<versão>`).
+
+### Testes e versão
+- Testes novos em `tests/test_v216_features.py` (comparação de versões, extração de SHA-256 dos assets e do corpo da release, mensagem com link/SHA-256, `fetch_latest_release` com mock de sucesso e erro, checagem só ao clicar, ações por aparelho via Config, seção Dispositivos, entradas do painel de status e roteamento clique esquerdo/direito do widget): 134 testes no total; teste do menu em `tests/test_v29_features.py` atualizado.
+- Versão 2.16 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.16.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.15 — Autonomia estimada, silêncio prático e ajustes de aparência
 
 ### Autonomia estimada
