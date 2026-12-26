@@ -616,10 +616,10 @@ class ConfigV29Test(unittest.TestCase):
             with mock.patch.object(ui, "CONFIG_PATH", os.path.join(tmp, "outra.json")), \
                     mock.patch.object(ui, "LEGACY_CONFIG_PATH", os.path.join(tmp, "x.json")):
                 outro = ui.Config()
-            outro.data["notify_mode"] = "normal"
-            outro.data["compact"] = False
-            outro.data["low_threshold"] = 15
-            ui.import_config(outro, path)
+                outro.data["notify_mode"] = "normal"
+                outro.data["compact"] = False
+                outro.data["low_threshold"] = 15
+                ui.import_config(outro, path)
             self.assertEqual(outro.data["notify_mode"], "discreto")
             self.assertTrue(outro.data["compact"])
             self.assertEqual(outro.data["low_threshold"], 25)

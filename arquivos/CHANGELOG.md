@@ -1,5 +1,27 @@
 # Histórico de versões — Logi Bateria
 
+## 2.15 — Autonomia estimada, silêncio prático e ajustes de aparência
+
+### Autonomia estimada
+- Enquanto um aparelho está **usando bateria**, o tooltip e o menu passam a mostrar a autonomia estimada (ex.: `🔋 (≈4 h 30 min restantes)`), sempre com `≈`. O cálculo reaproveita a regressão linear da estimativa de carga com janela mais larga (90 minutos), mínimo de 20 minutos de histórico e queda de pelo menos 2 pontos percentuais; arredonda para 15 minutos e tem teto de 72 horas. Só aparece depois de histórico suficiente e com leitura atual; é zerado ao colocar para carregar, quando o percentual sobe ou há lacuna grande entre leituras.
+- O widget no modo completo mostra a autonomia de forma curta (ex.: `≈4h30m`) ao lado da porcentagem, controlável por **Mostrar tempo estimado no widget**.
+
+### Avisos mais práticos
+- Menu **Avisos**: **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)**, com indicação do horário em que os avisos voltam e opção **Reativar avisos agora**. O silêncio temporário vale para todos os avisos, sem esconder o widget.
+- **Horário silencioso** opcional configurável em **Configurações → Avisos** (padrão 22:00–07:00, inclusive atravessando a meia-noite), com a opção **Avisar bateria baixa mesmo assim** (mantém o aviso crítico de bateria baixa durante o período).
+- O botão **Testar aviso** e o menu respeitam o silêncio temporário e o horário silencioso.
+
+### Aparência e ordem manual
+- Em **Aparência** (menu e Configurações): **Mostrar tempo estimado no widget** (o tooltip e o menu continuam mostrando o tempo) e **Animar carga** (desliga a animação e deixa o desenho parado).
+- Nova ordenação **Ordem manual** em **Ordenar dispositivos**, com **Mover para cima** e **Mover para baixo** no submenu de cada aparelho em **Dispositivos**; mover um aparelho ativa a ordem manual. As ordenações por ícone, menor bateria e nome continuam.
+
+### Assistente "Meu aparelho não aparece"
+- Novo item **Dispositivos → Meu aparelho não aparece...**: assistente em 4 passos (aparelho ligado/acordado, receptor ou cabo USB, Bluetooth no Windows e gerar relatório) que termina executando o relatório de compatibilidade, abre o arquivo e explica como enviá-lo na issue do projeto.
+
+### Testes e versão
+- Testes novos em `tests/test_v215_features.py` (autonomia e arredondamento, silêncio temporário, horário silencioso, ordem manual, toggles de widget/aparência, menu e assistente): 123 testes no total.
+- Versão 2.15 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.15.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.14 — Tempo estimado para carregar
 
 ### Estimativa

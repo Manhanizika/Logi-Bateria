@@ -44,12 +44,53 @@ SCALES = (80, 100, 120, 140)
 PRESET_COLORS = (("Branco", "#FFFFFF"), ("Preto", "#202020"), ("Cinza", "#9AA0A6"),
                  ("Verde", "#3DDC84"), ("Azul", "#4DA3FF"), ("Laranja", "#FFA040"),
                  ("Roxo", "#B388FF"), ("Vermelho", "#FF5C5C"))
+QUIET_DEFAULT_START = 22 * 60       # 22:00
+QUIET_DEFAULT_END = 7 * 60          # 07:00
+SNOOZE_PRESETS = ((60, "Silenciar por 1 hora"), (8 * 60, "Silenciar por 8 horas"),
+                  (None, "Silenciar até amanhã (08:00)"))
 
 
 def hex_to_rgb(h):
     if isinstance(h, str) and HEX_RE.match(h):
         return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
     return None
+
+
+def format_hhmm(minutes):
+    """Minutos desde 00:00 -> 'HH:MM'."""
+    try:
+        m = max(0, min(24 * 60 - 1, int(minutes)))
+    except (TypeError, ValueError):
+        m = 0
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def parse_hhmm(text):
+    """'HH:MM' (ou minutos inteiros 0..1439) -> minutos, ou None se inválido."""
+    if isinstance(text, bool):
+        return None
+    if isinstance(text, int):
+        return text if 0 <= text <= 24 * 60 - 1 else None
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}", text):
+        return None
+    hh, mm = (int(p) for p in text.split(":"))
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        return None
+    return hh * 60 + mm
+
+
+def tomorrow_morning_ts(now=None, hour=8):
+    """Instante de amanhã (data local) na hora informada; usado em 'até amanhã'."""
+    now = time.time() if now is None else float(now)
+    try:
+        import datetime as _dt
+        day = _dt.datetime.fromtimestamp(now) + _dt.timedelta(days=1)
+        return day.replace(hour=int(hour), minute=0, second=0, microsecond=0).timestamp()
+    except (OverflowError, ValueError, OSError):
+        return now + 24 * 3600
 
 
 class Config:
@@ -60,7 +101,11 @@ class Config:
                 "color_low": None, "monitor": 0, "icons": {},
                 "low_threshold": LOW_BATTERY, "thresholds": {},
                 "poll_seconds": POLL_SECONDS, "sort": "icon",
-                "notify_mode": "normal", "hotkeys": dict(HOTKEY_DEFAULTS)}
+                "device_order": [], "show_eta_widget": True, "animate_charge": True,
+                "notify_mode": "normal", "hotkeys": dict(HOTKEY_DEFAULTS),
+                "snooze_until": 0, "quiet_enabled": False,
+                "quiet_start": QUIET_DEFAULT_START, "quiet_end": QUIET_DEFAULT_END,
+                "quiet_keep_low": True}
 
     def __init__(self):
         self.data = copy.deepcopy(self.DEFAULTS)
@@ -114,6 +159,25 @@ class Config:
                     text = loaded_hot[action]
                     hot[action] = text if (isinstance(text, str) and parse_hotkey(text)) else None
         d["hotkeys"] = hot
+        order = loaded.get("device_order")
+        if isinstance(order, list):
+            clean, seen = [], set()
+            for item in order:
+                if isinstance(item, str) and item not in seen:
+                    seen.add(item)
+                    clean.append(item)
+            d["device_order"] = clean
+        d["show_eta_widget"] = bool(loaded.get("show_eta_widget", True))
+        d["animate_charge"] = bool(loaded.get("animate_charge", True))
+        su = loaded.get("snooze_until")
+        if isinstance(su, (int, float)) and not isinstance(su, bool) and su >= 0:
+            d["snooze_until"] = su
+        for key, default in (("quiet_start", QUIET_DEFAULT_START),
+                             ("quiet_end", QUIET_DEFAULT_END)):
+            parsed = parse_hhmm(loaded.get(key, default))
+            d[key] = parsed if parsed is not None else default
+        d["quiet_enabled"] = bool(loaded.get("quiet_enabled", False))
+        d["quiet_keep_low"] = bool(loaded.get("quiet_keep_low", True))
 
     def save(self):
         try:
@@ -127,7 +191,8 @@ class Config:
         self.save()
 
     def reset_look(self):
-        for key in ("compact", "scale", "color_normal", "color_low", "monitor"):
+        for key in ("compact", "scale", "color_normal", "color_low", "monitor",
+                    "show_eta_widget", "animate_charge", "device_order", "sort"):
             self.data[key] = copy.deepcopy(self.DEFAULTS[key])
         self.save()
 
@@ -192,6 +257,106 @@ class Config:
             self.data["names"].pop(name, None)
         self.save()
 
+    # silêncio temporário / horário silencioso
+    def is_snoozed(self, now=None):
+        now = time.time() if now is None else now
+        try:
+            until = float(self.data.get("snooze_until", 0) or 0)
+        except (TypeError, ValueError):
+            until = 0.0
+        return until > now
+
+    def snooze_until(self, until):
+        self.data["snooze_until"] = float(until)
+        self.save()
+
+    def snooze(self, minutes=60, now=None):
+        now = time.time() if now is None else float(now)
+        self.snooze_until(now + float(minutes) * 60.0)
+
+    def clear_snooze(self):
+        self.data["snooze_until"] = 0
+        self.save()
+
+    def snooze_until_tomorrow(self, now=None):
+        self.snooze_until(tomorrow_morning_ts(now))
+
+    # ordem manual
+    def move_device(self, name, names, delta):
+        """Move o aparelho na ordem manual, ativando o modo manual."""
+        names = [str(n) for n in names]
+        if name not in names:
+            return False
+        order = [n for n in self.data.get("device_order", [])
+                 if isinstance(n, str) and n in names]
+        order += [n for n in names if n not in order]
+        i = order.index(name)
+        j = i + int(delta)
+        if not (0 <= j < len(order)) or i == j:
+            return False
+        order[i], order[j] = order[j], order[i]
+        self.data["device_order"] = order
+        self.data["sort"] = "manual"
+        self.save()
+        return True
+
+
+# --------------------------------------------------------------------------
+# Avisos: silêncio temporário e horário silencioso
+# --------------------------------------------------------------------------
+
+def is_snoozed(cfg, now=None):
+    """True quando os avisos estão silenciados temporariamente (aceita Config ou dict)."""
+    now = time.time() if now is None else now
+    fn = getattr(cfg, "is_snoozed", None)
+    if callable(fn):
+        try:
+            return bool(fn(now))
+        except Exception:
+            pass
+    data = getattr(cfg, "data", cfg if isinstance(cfg, dict) else {}) or {}
+    try:
+        until = float(data.get("snooze_until", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        until = 0.0
+    return until > now
+
+
+def quiet_hours_active(cfg, now=None):
+    """True quando o horário atual está dentro do horário silencioso configurado."""
+    now = time.time() if now is None else now
+    data = getattr(cfg, "data", cfg if isinstance(cfg, dict) else {}) or {}
+    if not data.get("quiet_enabled"):
+        return False
+    try:
+        start = int(data.get("quiet_start", QUIET_DEFAULT_START))
+        end = int(data.get("quiet_end", QUIET_DEFAULT_END))
+    except (TypeError, ValueError):
+        return False
+    if not (0 <= start < 24 * 60 and 0 <= end < 24 * 60) or start == end:
+        return False
+    cur = time.localtime(now)
+    minute = cur.tm_hour * 60 + cur.tm_min
+    if start < end:
+        return start <= minute < end
+    return minute >= start or minute < end
+
+
+def alert_blocked(cfg, kind, now=None):
+    """True se o aviso `kind` ('baixa'/'carregada') deve ser suprimido agora.
+
+    O silêncio temporário bloqueia todos os avisos. O horário silencioso bloqueia
+    todos, exceto o de bateria baixa quando `quiet_keep_low` está ligado.
+    """
+    now = time.time() if now is None else now
+    if is_snoozed(cfg, now):
+        return True
+    if quiet_hours_active(cfg, now):
+        data = getattr(cfg, "data", cfg if isinstance(cfg, dict) else {}) or {}
+        if not (kind == "baixa" and data.get("quiet_keep_low", True)):
+            return True
+    return False
+
 
 # --------------------------------------------------------------------------
 # Monitor: junta as fontes, controla "esmaecido" e avisos
@@ -204,13 +369,26 @@ SOURCES = (("Logitech", scan), ("HyperX", scan_hyperx), ("8BitDo", scan_8bitdo),
            ("Controles", scan_xinput), ("HID padrão", scan_hid_battery))
 
 
-def sort_devices(devices, mode, display=lambda n: n, kind_of=device_kind):
-    """Ordena [(nome, Reading)] conforme o modo escolhido (icon, pct ou name)."""
+def sort_devices(devices, mode, display=lambda n: n, kind_of=device_kind, order=None):
+    """Ordena [(nome, Reading)] conforme o modo escolhido (icon, pct, name ou manual)."""
     items = list(devices)
     if mode == "pct":
         items.sort(key=lambda t: (t[1].pct, _norm(display(t[0]))))
     elif mode == "name":
         items.sort(key=lambda t: _norm(display(t[0])))
+    elif mode == "manual":
+        rank = {}
+        for i, n in enumerate(order or []):
+            if isinstance(n, str) and n not in rank:
+                rank[n] = i
+
+        def manual_key(t):
+            name = t[0]
+            if name in rank:
+                return (0, rank[name], 0, "")
+            return (1, KIND_ORDER.get(kind_of(name), 9), _norm(display(name)), _norm(name))
+
+        items.sort(key=manual_key)
     else:
         items.sort(key=lambda t: (KIND_ORDER.get(kind_of(t[0]), 9), _norm(t[0])))
     return items
@@ -308,6 +486,15 @@ class Monitor:
             return None
         return self.charger.eta(name)
 
+    def discharge_eta(self, name, r, now=None):
+        """Minutos estimados de autonomia (só usando bateria e leitura fresca)."""
+        if r.charging or r.pct is None or not 0 < r.pct <= 100:
+            return None
+        now = time.time() if now is None else now
+        if now - r.seen > STALE_AFTER:
+            return None
+        return self.charger.discharge_eta(name)
+
     def label(self, name, r, now=None):
         now = time.time() if now is None else now
         approx = "≈" if name in APPROX_NAMES else ""
@@ -320,6 +507,10 @@ class Monitor:
                 status = " ⚡ (carregando, calculando...)"
             else:
                 status = " ⚡ (carregando)"
+        else:
+            eta = self.discharge_eta(name, r, now)
+            if eta is not None:
+                status = f" 🔋 ({format_eta_text(eta)})"
         text = f"{self.display(name)}: {approx}{r.pct}%" + status
         if now - r.seen > STALE_AFTER:
             text += f" (última leitura às {time.strftime('%H:%M', time.localtime(r.seen))})"
@@ -363,6 +554,7 @@ class Monitor:
 
         for name, r in list(self.devices.items()):
             self.charger.observe(name, r.pct, r.charging, r.seen)
+            self.charger.observe_discharge(name, r.pct, r.charging, r.seen)
 
         self.last_update = time.time()
         if self.on_update:
@@ -371,7 +563,8 @@ class Monitor:
 
     def ordered_devices(self):
         return sort_devices(self.visible_devices(), self.config.data.get("sort", "icon"),
-                            self.display, self.kind_of)
+                            self.display, self.kind_of,
+                            self.config.data.get("device_order", []))
 
     def check_alerts(self, now):
         for name, r in list(self.devices.items()):
@@ -382,14 +575,16 @@ class Monitor:
             if low:
                 if name not in self.alerted:
                     self.alerted.add(name)
-                    if self.config.enabled(name, "baixa"):
+                    if self.config.enabled(name, "baixa") \
+                            and not alert_blocked(self.config, "baixa", now):
                         self._alert("Bateria baixa", f"{nice} está com {r.pct}%.", r.pct)
             else:
                 self.alerted.discard(name)
 
             prev = self.prev_pct.get(name)
             if r.pct >= 100 and prev is not None and prev < 100:
-                if self.config.enabled(name, "carregada"):
+                if self.config.enabled(name, "carregada") \
+                        and not alert_blocked(self.config, "carregada", now):
                     self._alert("Bateria carregada",
                                 f"{nice} chegou a 100%. Pode tirar do carregador.", r.pct)
             self.prev_pct[name] = r.pct
@@ -527,7 +722,8 @@ def already_running():
 FONT_CANDIDATES = ("segoeuisb.ttf", "segoeui.ttf", "arialbd.ttf", "arial.ttf",
                    "DejaVuSans-Bold.ttf")
 DEFAULT_STYLE = {"compact": False, "hover": False, "scale": 100,
-                 "color_normal": None, "color_low": None, "frame": None}
+                 "color_normal": None, "color_low": None, "frame": None,
+                 "show_eta": True, "animate_charge": True}
 
 
 
@@ -630,8 +826,9 @@ def render_widget(items, height, dark, style=None):
 
     `baixo` (opcional) marca o aparelho em vermelho; sem ele vale o limite padrão.
     style: compact (só ícone + barra; com hover mostra tudo), scale (%),
-    color_normal / color_low (RGB ou None = automático) e frame (quadro da animação de
-    carga; None = imagem parada).
+    color_normal / color_low (RGB ou None = automático), frame (quadro da animação de
+    carga; None = imagem parada), show_eta (mostrar tempo estimado no widget) e
+    animate_charge (False ignora o frame e deixa a bateria parada).
     """
     st = dict(DEFAULT_STYLE)
     st.update(style or {})
@@ -640,7 +837,8 @@ def render_widget(items, height, dark, style=None):
     low_rgb = st["color_low"] or ((240, 90, 90) if dark else (200, 40, 40))
     charge_rgb = (70, 150, 255)
     compact = bool(st["compact"]) and not st["hover"]
-    frame = st["frame"]
+    show_eta = bool(st.get("show_eta", True))
+    frame = st["frame"] if st.get("animate_charge", True) else None
     k = st["scale"] / 100
 
     font = load_font(max(10, round(min(H * 0.33 * k, H * 0.62))))
@@ -662,7 +860,7 @@ def render_widget(items, height, dark, style=None):
         text = "--" if pct is None else f"{pct}%"
         tw = round(measure.textlength(text, font=font))
         eta_text, ew = "", 0
-        if charging and not compact and eta_min:
+        if not stale and not compact and show_eta and eta_min:
             eta_text = format_eta_short(eta_min)
             ew = round(measure.textlength(eta_text, font=font))
         width = icon if compact else (icon + gap + tw
@@ -713,15 +911,15 @@ def render_widget(items, height, dark, style=None):
         if charging:                                 # bateria que enche enquanto carrega
             glyph = draw_charging_glyph(glyph_w, glyph_h, charge_rgb, charge_level(pct, frame))
             base.alpha_composite(glyph, (tx + tw + gap, (H - glyph_h) // 2))
-            if eta_text:                             # tempo restante (só no modo completo)
-                layer = Image.new("RGBA", (total, H), color + (0,))
-                ed = ImageDraw.Draw(layer)
-                ex = tx + tw + gap + glyph_w + gap
-                try:
-                    ed.text((ex, H / 2), eta_text, font=font, fill=color + (255,), anchor="lm")
-                except ValueError:
-                    ed.text((ex, H / 2 - H * 0.16), eta_text, font=font, fill=color + (255,))
-                base.alpha_composite(layer)
+        if eta_text:                                 # tempo restante (carga ou autonomia)
+            layer = Image.new("RGBA", (total, H), color + (0,))
+            ed = ImageDraw.Draw(layer)
+            ex = tx + tw + gap + (glyph_w + gap if charging else 0)
+            try:
+                ed.text((ex, H / 2), eta_text, font=font, fill=color + (255,), anchor="lm")
+            except ValueError:
+                ed.text((ex, H / 2 - H * 0.16), eta_text, font=font, fill=color + (255,))
+            base.alpha_composite(layer)
     return base
 
 
@@ -1146,7 +1344,8 @@ NOTIFY_MODE_HINTS = {
     "discreto": "Notificação rápida, que some em cerca de 3 segundos.",
     "visual": "Sem notificação: só o widget e o ícone da bandeja mudam.",
 }
-SORT_LABELS_SHORT = {"icon": "Ícone", "pct": "Menor bateria", "name": "Nome"}
+SORT_LABELS_SHORT = {"icon": "Ícone", "pct": "Menor bateria", "name": "Nome",
+                     "manual": "Manual"}
 POLL_LABELS_SHORT = {15: "15 s", 30: "30 s", 60: "1 min", 120: "2 min", 300: "5 min"}
 
 
@@ -1177,7 +1376,9 @@ def settings_preview_style(cfg):
     d = cfg.data
     return {"compact": bool(d.get("compact")), "hover": False, "scale": d.get("scale", 100),
             "color_normal": hex_to_rgb(d.get("color_normal")),
-            "color_low": hex_to_rgb(d.get("color_low")), "frame": None}
+            "color_low": hex_to_rgb(d.get("color_low")), "frame": None,
+            "show_eta": bool(d.get("show_eta_widget", True)),
+            "animate_charge": bool(d.get("animate_charge", True))}
 
 
 def settings_preview_image(cfg, dark=None, height=40):
@@ -1951,13 +2152,27 @@ class SettingsWindow:
         _SettingsToggle(r["right"], self, cfg.data.get("compact"),
                         lambda v: self._set_cfg("compact", v)).pack(side="left")
 
+        r = self._setting(body, "Tempo estimado no widget",
+                          "Mostra um sufixo curto (ex.: ≈35m) ao lado da carga no modo completo; "
+                          "o menu e o tooltip continuam mostrando o tempo.")
+        _SettingsToggle(r["right"], self, cfg.data.get("show_eta_widget", True),
+                        lambda v: self._set_cfg("show_eta_widget", v)).pack(side="left")
+
+        r = self._setting(body, "Animar carga",
+                          "Faz a bateria encher enquanto o aparelho carrega. Desligue para manter "
+                          "o desenho parado.")
+        _SettingsToggle(r["right"], self, cfg.data.get("animate_charge", True),
+                        lambda v: self._set_cfg("animate_charge", v)).pack(side="left")
+
         seg_opts = [(s, f"{s}%") for s in SCALES]
         r = self._setting(body, "Tamanho", "Escala dos ícones e do texto na barra de tarefas.")
         _SettingsSegmented(r["right"], self, seg_opts, cfg.data.get("scale", 100),
                            lambda v: self._set_cfg("scale", int(v))).pack(side="left")
 
         sort_opts = [(k, SORT_LABELS_SHORT.get(k, label)) for k, label in SORT_MODES]
-        r = self._setting(body, "Ordenar aparelhos", "Ordem em que aparecem no widget.")
+        r = self._setting(body, "Ordenar aparelhos",
+                          "Ordem em que aparecem no widget. No modo manual, use o menu do widget em "
+                          "Dispositivos > Mover para cima/baixo.")
         _SettingsSegmented(r["right"], self, sort_opts, cfg.data.get("sort", "icon"),
                            lambda v: self._set_cfg("sort", v)).pack(side="left")
 
@@ -2040,6 +2255,22 @@ class SettingsWindow:
                           "Nenhuma notificação nem som; o widget continua mostrando a bateria.")
         _SettingsToggle(r["right"], self, muted, set_mute).pack(side="left")
 
+        if is_snoozed(cfg):
+            try:
+                until = float(cfg.data.get("snooze_until", 0) or 0)
+                when = time.strftime("%H:%M", time.localtime(until))
+            except (TypeError, ValueError, OSError, OverflowError):
+                when = "?"
+            r = self._setting(body, "Avisos pausados temporariamente",
+                              f"Sem notificações até {when} (o widget continua mostrando a bateria).")
+
+            def reactivate():
+                cfg.clear_snooze()
+                self.show_page("avisos")
+                self._changed()
+
+            self._button(r["right"], "Reativar agora", reactivate).pack(side="left")
+
         def set_threshold(v):
             cfg.set("low_threshold", int(v))
             self._changed()
@@ -2053,6 +2284,60 @@ class SettingsWindow:
         self._flush = stepper.commit
 
         self._card_footer(body, "Restaurar avisos padrão", self._reset_avisos)
+
+        _, body = self._card(wrap, "Horário silencioso",
+                             "Durante o período escolhido, os avisos ficam em silêncio (exceto o de "
+                             "bateria baixa, se você permitir).")
+        r = self._setting(body, "Ativar horário silencioso",
+                          "Ex.: à noite, para não receber notificações enquanto dorme.", first=True)
+        _SettingsToggle(r["right"], self, cfg.data.get("quiet_enabled", False),
+                        lambda v: self._set_cfg("quiet_enabled", v)).pack(side="left")
+
+        quiet_commits = []
+
+        def make_time(parent, key, default):
+            var = tk.StringVar(value=format_hhmm(cfg.data.get(key, default)))
+            ent = tk.Entry(parent, textvariable=var, width=5, justify="center",
+                           font=self.font(10), bg=p["input_bg"], fg=p["text"],
+                           insertbackground=p["text"], relief="flat", highlightthickness=1,
+                           highlightbackground=p["border"], highlightcolor=p["accent"], bd=0)
+
+            def commit(event=None, key=key, default=default, var=var):
+                parsed = parse_hhmm(var.get())
+                if parsed is None:
+                    var.set(format_hhmm(cfg.data.get(key, default)))
+                    return
+                if parsed != cfg.data.get(key):
+                    cfg.set(key, parsed)
+                    self._changed()
+                var.set(format_hhmm(parsed))
+
+            ent.bind("<Return>", commit)
+            ent.bind("<FocusOut>", commit)
+            quiet_commits.append(commit)
+            return ent
+
+        r = self._setting(body, "Das / às", "Início e fim do horário silencioso (formato HH:MM).")
+        tk.Label(r["right"], text="Das", bg=p["card"], fg=p["muted"],
+                 font=self.font(9)).pack(side="left")
+        make_time(r["right"], "quiet_start", QUIET_DEFAULT_START).pack(
+            side="left", padx=(px(6), px(10)), ipady=px(3))
+        tk.Label(r["right"], text="às", bg=p["card"], fg=p["muted"],
+                 font=self.font(9)).pack(side="left")
+        make_time(r["right"], "quiet_end", QUIET_DEFAULT_END).pack(
+            side="left", padx=(px(6), 0), ipady=px(3))
+
+        r = self._setting(body, "Avisar bateria baixa mesmo assim",
+                          "Mantém o aviso crítico de bateria baixa durante o horário silencioso.")
+        _SettingsToggle(r["right"], self, cfg.data.get("quiet_keep_low", True),
+                        lambda v: self._set_cfg("quiet_keep_low", v)).pack(side="left")
+
+        def flush_avisos():
+            stepper.commit()
+            for commit in quiet_commits:
+                commit()
+
+        self._flush = flush_avisos
 
         _, body = self._card(wrap, "Por aparelho",
                              "Escolha quais avisos cada aparelho pode disparar. O limite de cada "
@@ -2085,18 +2370,27 @@ class SettingsWindow:
         d["mute_all"] = False
         d["notify_mode"] = "normal"
         d["low_threshold"] = LOW_BATTERY
+        d["snooze_until"] = 0
+        d["quiet_enabled"] = False
+        d["quiet_start"] = QUIET_DEFAULT_START
+        d["quiet_end"] = QUIET_DEFAULT_END
+        d["quiet_keep_low"] = True
         self.cfg.save()
         self.show_page("avisos")
         self._changed()
 
     def _test_alert(self):
-        if self.cfg.data.get("mute_all"):
+        if self.cfg.data.get("mute_all") or is_snoozed(self.cfg):
             self.flash("Os avisos estão silenciados.", self.pal["danger"], delay=2800)
             return
         mode = notify_mode_of(self.cfg)
         if mode == "visual":
             self.flash("No estilo “Só visual” nenhuma notificação é exibida.", self.pal["muted"],
                        delay=3200)
+            return
+        if quiet_hours_active(self.cfg) and not self.cfg.data.get("quiet_keep_low", True):
+            self.flash("Horário silencioso ativo: este aviso seria suprimido.",
+                       self.pal["warn"], delay=3200)
             return
         try:
             toast("Bateria baixa (exemplo)",
@@ -2678,6 +2972,231 @@ def test_device_async(m, name):
     threading.Thread(target=run, daemon=True, name="testar-leitura").start()
 
 
+# --------------------------------------------------------------------------
+# Assistente "Meu aparelho não aparece"
+# --------------------------------------------------------------------------
+
+COMPAT_ASSISTANT_STEPS = (
+    ("1. O aparelho está ligado e acordado?",
+     "Ligue o aparelho e aperte uma tecla ou mexa o mouse para acordá-lo. Em fones e "
+     "headsets, confira se a bateria não está descarregada e se o aparelho está ligado."),
+    ("2. Receptor/dongle ou cabo USB",
+     "Use o receptor ou dongle original, de preferência direto em uma porta USB do "
+     "computador (evite hubs e extensores). Se o aparelho funciona com cabo, teste também "
+     "com o cabo de dados."),
+    ("3. Bluetooth no Windows",
+     "Se o aparelho é Bluetooth, abra Configurações > Bluetooth e dispositivos e confirme "
+     "que ele aparece pareado e conectado. Se for um controle, ligue-o e mexa para acordar."),
+    ("4. Gerar e enviar o relatório",
+     "Clique em “Gerar relatório”. O Logi Bateria testa todas as fontes de leitura (pode "
+     "levar até 40 segundos), salva o relatório e abre o arquivo ao final. MACs e seriais "
+     "completos são mascarados. Envie o conteúdo em "
+     "https://github.com/Manhanizika/Logi-Bateria/issues dizendo o modelo do aparelho e "
+     "como ele está conectado."),
+)
+
+_ASSISTANT_LOCK = threading.Lock()
+_ASSISTANT_OPEN = False
+
+
+def compat_assistant_steps():
+    """Passos do assistente 'Meu aparelho não aparece' (lista de (título, texto))."""
+    return list(COMPAT_ASSISTANT_STEPS)
+
+
+def open_troubleshoot_assistant(m=None):
+    """Abre o assistente 'Meu aparelho não aparece' (janela Tk em thread própria)."""
+    global _ASSISTANT_OPEN
+    with _ASSISTANT_LOCK:
+        if _ASSISTANT_OPEN:
+            return False
+        _ASSISTANT_OPEN = True
+
+    def run():
+        global _ASSISTANT_OPEN
+        root = None
+        try:
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+            root = tk.Tk()
+            pal = settings_palette(apps_are_dark())
+            try:
+                dpi = root.winfo_fpixels("1i")
+                scale = max(1.0, dpi / 96.0)
+                root.tk.call("tk", "scaling", dpi / 72.0)
+            except Exception:
+                scale = 1.0
+
+            def px(n):
+                return max(1, int(round(n * scale)))
+
+            families = set(tkfont.families(root))
+            family = "Segoe UI" if "Segoe UI" in families else "TkDefaultFont"
+
+            def font(size, weight="normal"):
+                return (family, size, weight) if weight != "normal" else (family, size)
+
+            steps = compat_assistant_steps()
+            state = {"i": 0, "busy": False, "result": None}
+
+            root.title("Meu aparelho não aparece")
+            root.configure(bg=pal["bg"])
+            w, h = px(580), px(440)
+            sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+            root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+            root.minsize(px(480), px(360))
+
+            card = tk.Frame(root, bg=pal["card"], highlightbackground=pal["border"],
+                            highlightthickness=1)
+            card.pack(fill="both", expand=True, padx=px(18), pady=(px(18), px(10)))
+            tk.Label(card, text="Meu aparelho não aparece", bg=pal["card"], fg=pal["text"],
+                     font=font(14, "bold"), anchor="w").pack(fill="x", padx=px(18), pady=(px(16), 0))
+            tk.Label(card, text="Siga os passos e, no final, geramos o relatório de compatibilidade.",
+                     bg=pal["card"], fg=pal["muted"], font=font(9), anchor="w").pack(
+                fill="x", padx=px(18), pady=(px(2), px(14)))
+            step_lbl = tk.Label(card, text="", bg=pal["card"], fg=pal["accent"],
+                                font=font(9, "bold"), anchor="w")
+            step_lbl.pack(fill="x", padx=px(18))
+            title_lbl = tk.Label(card, text="", bg=pal["card"], fg=pal["text"],
+                                 font=font(11, "bold"), anchor="w", justify="left",
+                                 wraplength=px(500))
+            title_lbl.pack(fill="x", padx=px(18), pady=(px(6), px(6)))
+            body_lbl = tk.Label(card, text="", bg=pal["card"], fg=pal["text"],
+                                font=font(10), anchor="w", justify="left", wraplength=px(500))
+            body_lbl.pack(fill="x", padx=px(18))
+            status_lbl = tk.Label(card, text="", bg=pal["card"], fg=pal["muted"],
+                                  font=font(9), anchor="w", justify="left", wraplength=px(500))
+            status_lbl.pack(fill="x", padx=px(18), pady=(px(14), px(8)))
+
+            bar = tk.Frame(root, bg=pal["bg"])
+            bar.pack(fill="x", padx=px(18), pady=(0, px(14)))
+
+            def make_btn(parent, text, command, primary=False):
+                return tk.Button(
+                    parent, text=text, command=command,
+                    font=font(9, "bold" if primary else "normal"),
+                    bg=pal["accent"] if primary else pal["btn"],
+                    fg=pal["accent_text"] if primary else pal["text"],
+                    activebackground=pal["accent_hover"] if primary else pal["hover"],
+                    activeforeground=pal["accent_text"] if primary else pal["text"],
+                    disabledforeground=pal["muted"], relief="flat", bd=0,
+                    highlightthickness=1, highlightbackground=pal["border"],
+                    highlightcolor=pal["accent"], padx=px(14), pady=px(6), cursor="hand2")
+
+            def close():
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+
+            def advance():
+                if state["busy"]:
+                    return
+                if state["i"] < len(steps) - 1:
+                    state["i"] += 1
+                    state["result"] = None
+                    status_lbl.configure(text="")
+                    render()
+
+            def back():
+                if state["busy"]:
+                    return
+                if state["i"] > 0:
+                    state["i"] -= 1
+                    state["result"] = None
+                    status_lbl.configure(text="")
+                    render()
+
+            def render():
+                i = state["i"]
+                step_lbl.configure(text=f"Passo {i + 1} de {len(steps)}")
+                title_lbl.configure(text=steps[i][0])
+                body_lbl.configure(text=steps[i][1])
+                last = i == len(steps) - 1
+                back_btn.configure(state=("normal" if i > 0 and not state["busy"] else "disabled"))
+                next_btn.configure(text=("Gerar relatório" if last else "Avançar"),
+                                   command=(generate if last else advance),
+                                   state=("disabled" if state["busy"] else "normal"))
+
+            def generate():
+                if state["busy"]:
+                    return
+                state["busy"] = True
+                state["result"] = None
+                next_btn.configure(state="disabled")
+                back_btn.configure(state="disabled")
+                status_lbl.configure(
+                    text="Gerando relatório... isso pode levar até 40 segundos. "
+                         "O arquivo será aberto ao final.", fg=pal["muted"])
+
+                def work():
+                    try:
+                        open_compat_report()
+                        state["result"] = ("ok", None)
+                    except Exception as e:
+                        log_error("relatório de compatibilidade falhou:", e)
+                        state["result"] = ("error", str(e))
+
+                threading.Thread(target=work, daemon=True, name="compat-assistente").start()
+
+                def poll():
+                    if state["result"] is None:
+                        try:
+                            root.after(150, poll)
+                        except Exception:
+                            pass
+                        return
+                    kind, detail = state["result"]
+                    state["busy"] = False
+                    if kind == "ok":
+                        status_lbl.configure(
+                            text=(f"Relatório gerado e aberto: {COMPAT_PATH}\n"
+                                  "Envie o arquivo em "
+                                  "https://github.com/Manhanizika/Logi-Bateria/issues"),
+                            fg=pal["ok"])
+                        body_lbl.configure(
+                            text="Tudo pronto! O relatório foi salvo e aberto. Ele mascara MACs e "
+                                 "seriais completos; revise e envie na issue do projeto com o modelo "
+                                 "do aparelho e como ele está conectado.")
+                        next_btn.configure(text="Gerar outro", command=generate, state="normal")
+                    else:
+                        status_lbl.configure(text=f"Não foi possível gerar o relatório: {detail}",
+                                             fg=pal["danger"])
+                        next_btn.configure(text="Tentar de novo", command=generate, state="normal")
+                    back_btn.configure(state="disabled")
+
+                root.after(150, poll)
+
+            close_btn = make_btn(bar, "Fechar", close)
+            close_btn.pack(side="left")
+            next_btn = make_btn(bar, "Avançar", advance, primary=True)
+            next_btn.pack(side="right")
+            back_btn = make_btn(bar, "Voltar", back)
+            back_btn.pack(side="right", padx=(0, px(8)))
+
+            root.protocol("WM_DELETE_WINDOW", close)
+            root.bind("<Escape>", lambda e: close())
+            root.bind("<Return>", lambda e: (
+                generate() if state["i"] == len(steps) - 1 else advance()))
+            render()
+            root.mainloop()
+            root = None
+            gc.collect()
+        except Exception as e:
+            log_error("assistente 'Meu aparelho não aparece' falhou:", e)
+        finally:
+            with _ASSISTANT_LOCK:
+                _ASSISTANT_OPEN = False
+
+    threading.Thread(target=run, daemon=True, name="assistente-compat").start()
+    return True
+
+
 def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
     cfg = m.config
 
@@ -2692,6 +3211,7 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
 
     model = []
     visible = m.ordered_devices()
+    visible_names = [n for n, _ in visible]
     for name, r in visible:
         model.append(("label", m.label(name, r)))
     if not visible:
@@ -2724,7 +3244,9 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
                           cur == kind))
         return items
 
-    devices_menu = []
+    devices_menu = [("item", "Meu aparelho não aparece...",
+                     lambda: open_troubleshoot_assistant(), None),
+                    ("sep",)]
     for name in names:
         sub = [("item", "Mostrar no widget", (lambda n=name: cfg.toggle_hidden(n)),
                 not cfg.is_hidden(name)),
@@ -2734,9 +3256,16 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
         if name in cfg.data["names"]:
             sub.append(("item", "Voltar ao nome original",
                         (lambda n=name: cfg.set_name(n, "")), None))
+
+        def move(delta, name=name):
+            if cfg.move_device(name, visible_names, delta):
+                changed()
+
+        if name in visible_names:
+            sub.append(("item", "Mover para cima", lambda f=move: f(-1), None))
+            sub.append(("item", "Mover para baixo", lambda f=move: f(1), None))
         devices_menu.append(("sub", cfg.display_name(name), sub))
-    if devices_menu:
-        model.append(("sub", "Dispositivos", devices_menu))
+    model.append(("sub", "Dispositivos", devices_menu))
 
     def ask_threshold(name):
         cur = cfg.data["low_threshold"] if name is None else cfg.threshold(name)
@@ -2765,15 +3294,54 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
                       (lambda n=name: ask_threshold(n)), custom))
         return items
 
+    def snooze_for(minutes):
+        cfg.snooze(minutes)
+        changed()
+
+    def snooze_tomorrow():
+        cfg.snooze_until_tomorrow()
+        changed()
+
+    def unsnooze():
+        cfg.clear_snooze()
+        changed()
+
     notif = [("sub", "Estilo das notificações",
               [("item", label, (lambda k=k: set_cfg("notify_mode", k)),
                 cfg.data.get("notify_mode", "normal") == k)
-               for k, label in NOTIFY_MODES]),
-             ("item", "Silenciar todos os avisos",
-              lambda: cfg.set("mute_all", not cfg.data["mute_all"]), cfg.data["mute_all"]),
-             ("sub", f"Avisar para carregar em {cfg.data['low_threshold']}% ou menos",
-              threshold_items(None)),
-             ("sep",)]
+               for k, label in NOTIFY_MODES])]
+    if is_snoozed(cfg):
+        try:
+            until_txt = time.strftime(
+                "%H:%M", time.localtime(float(cfg.data.get("snooze_until", 0) or 0)))
+        except (TypeError, ValueError, OSError, OverflowError):
+            until_txt = "?"
+        notif.append(("label", f"Avisos silenciados até {until_txt}"))
+    for minutes, label in SNOOZE_PRESETS:
+        if minutes is None:
+            notif.append(("item", label, snooze_tomorrow, None))
+        else:
+            notif.append(("item", label, (lambda mins=minutes: snooze_for(mins)), None))
+    if is_snoozed(cfg):
+        notif.append(("item", "Reativar avisos agora", unsnooze, None))
+    quiet_on = bool(cfg.data.get("quiet_enabled"))
+    quiet_period = (f"{format_hhmm(cfg.data.get('quiet_start', QUIET_DEFAULT_START))}–"
+                    f"{format_hhmm(cfg.data.get('quiet_end', QUIET_DEFAULT_END))}")
+    notif += [
+        ("sub", "Horário silencioso", [
+            ("item", f"Ativar horário silencioso ({quiet_period})",
+             lambda: set_cfg("quiet_enabled", not bool(cfg.data.get("quiet_enabled"))),
+             quiet_on),
+            ("item", "Avisar bateria baixa mesmo assim",
+             lambda: set_cfg("quiet_keep_low", not bool(cfg.data.get("quiet_keep_low", True))),
+             bool(cfg.data.get("quiet_keep_low", True))),
+            ("label", "Ajuste o horário em Configurações > Avisos"),
+        ]),
+        ("item", "Silenciar todos os avisos",
+         lambda: cfg.set("mute_all", not cfg.data["mute_all"]), cfg.data["mute_all"]),
+        ("sub", f"Avisar para carregar em {cfg.data['low_threshold']}% ou menos",
+         threshold_items(None)),
+        ("sep",)]
     for name in names:
         own = name in cfg.data["thresholds"]
         notif.append(("sub", cfg.display_name(name), [
@@ -2810,6 +3378,12 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
             poll_items.append(("label", f"Atual: {cfg.data['poll_seconds']} s"))
         look = [("item", "Modo compacto (passe o mouse para ver o %)",
                  lambda: set_cfg("compact", not cfg.data["compact"]), cfg.data["compact"]),
+                ("item", "Mostrar tempo estimado no widget",
+                 lambda: set_cfg("show_eta_widget", not cfg.data.get("show_eta_widget", True)),
+                 cfg.data.get("show_eta_widget", True)),
+                ("item", "Animar carga",
+                 lambda: set_cfg("animate_charge", not cfg.data.get("animate_charge", True)),
+                 cfg.data.get("animate_charge", True)),
                 ("sub", "Tamanho", [("item", f"{s}%", (lambda s=s: set_cfg("scale", s)),
                                      cfg.data["scale"] == s) for s in SCALES]),
                 ("sub", "Cor do texto e dos ícones",
@@ -3072,16 +3646,26 @@ if IS_WIN:
             items = []
             for n, r in self.m.ordered_devices():
                 stale = now - r.seen > STALE_AFTER
-                eta = None if stale else self.m.charge_eta(n, r, now)
+                eta = None
+                if not stale:
+                    if r.charging:
+                        eta = self.m.charge_eta(n, r, now)
+                    else:
+                        fn = getattr(self.m, "discharge_eta", None)
+                        eta = fn(n, r, now) if fn else None
                 items.append((self.m.kind_of(n), r.pct, r.charging, stale,
                               r.pct <= self.m.threshold(n) and not r.charging, eta))
             return items
 
         def _style(self):
             c = self.m.config.data
+            animate = bool(c.get("animate_charge", True))
             return {"compact": c["compact"], "hover": self.hover, "scale": c["scale"],
                     "color_normal": hex_to_rgb(c["color_normal"]),
-                    "color_low": hex_to_rgb(c["color_low"]), "frame": self.frame}
+                    "color_low": hex_to_rgb(c["color_low"]),
+                    "frame": self.frame if animate else None,
+                    "show_eta": bool(c.get("show_eta_widget", True)),
+                    "animate_charge": animate}
 
         def _key(self, items, th, dark, style):
             """O que, se mudar, exige redesenhar (o quadro da animação não conta)."""
@@ -3250,10 +3834,11 @@ if IS_WIN:
             self._place(bar, max(0, anchor_x - w - round(th * 0.05)), w, h)
 
         def anim_step(self):
-            """Animação de carga: só redesenha enquanto algum aparelho (não esmaecido) carrega."""
+            """Animação de carga: só redesenha se estiver ligada e algum aparelho carrega."""
             if self.quitting or not self.hwnd:
                 return
-            if any(item[2] and not item[3] for item in self._items()):
+            animate = self.m.config.data.get("animate_charge", True)
+            if animate and any(item[2] and not item[3] for item in self._items()):
                 self.frame = (self.frame + 1) % CHARGE_FRAMES
                 self.redraw()
             elif self.frame:

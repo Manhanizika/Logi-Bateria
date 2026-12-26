@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "2.14"
+APP_VERSION = "2.15"
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)          # True quando roda como .exe (PyInstaller)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +40,8 @@ POLL_SECONDS = 60           # intervalo de atualização geral (configurável no
 CHARGING_POLL_SECONDS = 15  # intervalo reduzido enquanto algum aparelho carrega
 POLL_MIN, POLL_MAX = 10, 600
 POLL_PRESETS = (15, 30, 60, 120, 300)
-SORT_MODES = (("icon", "Ícone"), ("pct", "Menor bateria primeiro"), ("name", "Nome"))
+SORT_MODES = (("icon", "Ícone"), ("pct", "Menor bateria primeiro"), ("name", "Nome"),
+              ("manual", "Ordem manual"))
 SOURCE_BUDGET = 9.0         # tempo máximo de espera pelas fontes em paralelo
 HIDPP_PING_TIMEOUT = 0.18   # slot vazio do receptor custa só esse tempo (era 0,8 s)
 LOW_BATTERY = 15            # vermelho / aviso abaixo disso (%)
@@ -82,6 +83,14 @@ CHARGE_MIN_RISE = 2              # precisa ter subido pelo menos 2 pontos percen
 CHARGE_MAX_GAP = 10 * 60         # intervalo maior que isso separa sessões de carga
 CHARGE_MAX_MINUTES = 12 * 60     # acima disso a estimativa não é confiável
 
+# ---- estimativa de autonomia enquanto está usando bateria -----------------
+DISCHARGE_RATE_WINDOW = 90 * 60   # janela recente usada para a taxa de queda (%/min)
+DISCHARGE_MIN_SPAN = 20 * 60      # amostras cobrindo menos que isso ainda não estimam
+DISCHARGE_MIN_DROP = 2            # precisa ter caído pelo menos 2 pontos percentuais
+DISCHARGE_MAX_GAP = 20 * 60       # intervalo maior que isso separa sessões de uso
+DISCHARGE_MAX_MINUTES = 72 * 60   # acima disso a estimativa não é confiável
+DISCHARGE_ROUND = 15              # arredondamento mais largo (minutos)
+
 
 def format_eta_short(minutes):
     """Tempo restante curto para o widget: '≈35m', '≈1h10m', '≈2h'."""
@@ -103,48 +112,111 @@ def format_eta_text(minutes):
     return f"≈{h} h restante"
 
 
-class ChargeEstimator:
-    """Estima o tempo até 100% pela velocidade recente de subida da bateria.
+def _hist_window(hist, now, window):
+    """Amostras da janela recente, com a última anterior como âncora do nível."""
+    cutoff = now - window
+    win = [s for s in hist if s[0] >= cutoff]
+    before = [s for s in hist if s[0] < cutoff]
+    if before:
+        win.insert(0, before[-1])
+    return win
 
-    Recebe observações (nome, pct, carregando, instante) enquanto o aparelho
-    estiver carregando. A taxa sai de uma regressão linear simples dos últimos
-    30 minutos, arredondada para 5 minutos; leituras aproximadas em saltos
+
+def _hist_rate(win, min_span, min_change):
+    """Taxa (pontos %/min) por regressão linear; None se a janela for fraca.
+
+    min_change > 0 exige subida (carga); min_change < 0 exige queda de pelo
+    menos |min_change| pontos (descarga).
+    """
+    if len(win) < 2:
+        return None
+    t0 = win[0][0]
+    span = win[-1][0] - t0
+    if span < min_span:
+        return None
+    change = win[-1][1] - win[0][1]
+    if (min_change > 0 and change < min_change) or (min_change < 0 and -change < -min_change):
+        return None
+    n = len(win)
+    mean_t = sum(t - t0 for t, _ in win) / n
+    mean_p = sum(p for _, p in win) / n
+    var = sum(((t - t0) - mean_t) ** 2 for t, _ in win)
+    if var <= 0:
+        return None
+    cov = sum(((t - t0) - mean_t) * (p - mean_p) for t, p in win)
+    return (cov / var) * 60.0
+
+
+class ChargeEstimator:
+    """Estima tempo restante pela velocidade recente da bateria.
+
+    - Carregando: tempo até 100% pela subida recente (janela de 30 min,
+      arredondado para 5 min, teto de 12 h).
+    - Usando bateria: autonomia até 0% pela queda recente (janela de 90 min,
+      precisa de pelo menos 20 min de histórico, arredondado para 15 min, teto
+      de 72 h).
+
+    A taxa sai de uma regressão linear simples; leituras aproximadas em saltos
     (5%/10%) e a desaceleração perto de 100% deixam o valor naturalmente
-    impreciso, por isso ele é sempre exibido com "≈".
+    impreciso, por isso ele é sempre exibido com "≈". O histórico fica só em
+    memória e é reiniciado quando o estado muda ou os dados ficam suspeitos.
     """
 
     def __init__(self):
-        self._changes = {}      # nome -> [(instante, pct)] só quando o pct mudou
-        self._last = {}         # nome -> (último instante observado, pct)
-        self._eta = {}          # nome -> minutos restantes (ou ausente)
+        self._changes = {}      # carga: nome -> [(instante, pct)] só mudanças
+        self._last = {}         # carga: nome -> (último instante observado, pct)
+        self._eta = {}          # carga: nome -> minutos restantes
+        self._dis_changes = {}  # descarga: nome -> [(instante, pct)] só mudanças
+        self._dis_last = {}     # descarga: nome -> (último instante observado, pct)
+        self._dis_eta = {}      # descarga: nome -> minutos de autonomia
+
+    def reset_discharge(self, name):
+        self._dis_changes.pop(name, None)
+        self._dis_last.pop(name, None)
+        self._dis_eta.pop(name, None)
 
     def reset(self, name):
         self._changes.pop(name, None)
         self._last.pop(name, None)
         self._eta.pop(name, None)
+        self.reset_discharge(name)
 
     def clear(self):
         self._changes.clear()
         self._last.clear()
         self._eta.clear()
+        self._dis_changes.clear()
+        self._dis_last.clear()
+        self._dis_eta.clear()
 
     def eta(self, name):
-        """Última estimativa válida para o aparelho, ou None."""
+        """Última estimativa de carga para o aparelho, ou None."""
         return self._eta.get(name)
 
+    def discharge_eta(self, name):
+        """Última estimativa de autonomia (usando bateria) para o aparelho, ou None."""
+        return self._dis_eta.get(name)
+
     def observe(self, name, pct, charging, now):
-        """Registra uma leitura e devolve os minutos restantes (ou None)."""
+        """Registra uma leitura de carga e devolve os minutos até 100% (ou None)."""
         if not charging or pct is None or isinstance(pct, bool):
-            self.reset(name)
+            self._changes.pop(name, None)
+            self._last.pop(name, None)
+            self._eta.pop(name, None)
             return None
         try:
             pct = int(pct)
             now = float(now)
         except (TypeError, ValueError):
-            self.reset(name)
+            self._changes.pop(name, None)
+            self._last.pop(name, None)
+            self._eta.pop(name, None)
             return None
+        self.reset_discharge(name)               # carregando: sem histórico de descarga
         if not 0 <= pct < 100:
-            self.reset(name)
+            self._changes.pop(name, None)
+            self._last.pop(name, None)
+            self._eta.pop(name, None)
             return None
 
         hist = self._changes.get(name)
@@ -172,32 +244,65 @@ class ChargeEstimator:
         return eta
 
     def _estimate(self, hist, pct, now):
-        cutoff = now - CHARGE_RATE_WINDOW
-        win = [s for s in hist if s[0] >= cutoff]
-        before = [s for s in hist if s[0] < cutoff]
-        if before:
-            win.insert(0, before[-1])         # âncora do nível anterior à janela
-        if len(win) < 2:
-            return None
-        t0 = win[0][0]
-        span = win[-1][0] - t0
-        if span < CHARGE_MIN_SPAN or win[-1][1] - win[0][1] < CHARGE_MIN_RISE:
-            return None
-        n = len(win)
-        mean_t = sum(t - t0 for t, _ in win) / n
-        mean_p = sum(p for _, p in win) / n
-        var = sum(((t - t0) - mean_t) ** 2 for t, _ in win)
-        if var <= 0:
-            return None
-        cov = sum(((t - t0) - mean_t) * (p - mean_p) for t, p in win)
-        rate = (cov / var) * 60.0               # pontos percentuais por minuto
-        if rate <= 0:
+        win = _hist_window(hist, now, CHARGE_RATE_WINDOW)
+        rate = _hist_rate(win, CHARGE_MIN_SPAN, CHARGE_MIN_RISE)
+        if rate is None or rate <= 0:
             return None
         minutes = (100.0 - pct) / rate
         if not 0 < minutes <= CHARGE_MAX_MINUTES:
             return None
         # arredonda para 5 min (para cima em caso de empate, sem surpresas do round)
         return max(5, int(minutes / 5.0 + 0.5) * 5)
+
+    def observe_discharge(self, name, pct, charging, now):
+        """Registra uma leitura em uso de bateria e devolve a autonomia (min) ou None."""
+        if charging or pct is None or isinstance(pct, bool):
+            self.reset_discharge(name)
+            return None
+        try:
+            pct = int(pct)
+            now = float(now)
+        except (TypeError, ValueError):
+            self.reset_discharge(name)
+            return None
+        if not 0 < pct <= 100:
+            self.reset_discharge(name)
+            return None
+
+        hist = self._dis_changes.get(name)
+        last = self._dis_last.get(name)
+        if last:
+            last_t, last_pct = last
+            if now <= last_t:                 # leitura repetida/fora de ordem
+                return self._dis_eta.get(name)
+            if now - last_t > DISCHARGE_MAX_GAP or pct > last_pct:
+                self.reset_discharge(name)    # nova sessão ou leitura inconsistente
+                hist = None
+        if hist is None:
+            hist = []
+            self._dis_changes[name] = hist
+        if not hist or hist[-1][1] != pct:
+            hist.append((now, pct))           # guarda o instante em que o nível mudou
+        self._dis_last[name] = (now, pct)
+
+        eta = self._estimate_discharge(hist, pct, now)
+        if eta is None:
+            self._dis_eta.pop(name, None)
+        else:
+            self._dis_eta[name] = eta
+        return eta
+
+    def _estimate_discharge(self, hist, pct, now):
+        win = _hist_window(hist, now, DISCHARGE_RATE_WINDOW)
+        rate = _hist_rate(win, DISCHARGE_MIN_SPAN, -DISCHARGE_MIN_DROP)
+        if rate is None or rate >= 0:
+            return None
+        drop_rate = -rate                     # pontos percentuais por minuto
+        minutes = pct / drop_rate
+        if not 0 < minutes <= DISCHARGE_MAX_MINUTES:
+            return None
+        return max(DISCHARGE_ROUND,
+                   int(minutes / DISCHARGE_ROUND + 0.5) * DISCHARGE_ROUND)
 
 
 def log(*args):
