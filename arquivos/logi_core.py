@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "2.17"
+APP_VERSION = "2.18"
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)          # True quando roda como .exe (PyInstaller)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -748,7 +748,7 @@ MOUSE_WORDS = ("mouse", "mice", "attack shark", "warvank", "darmoshark", "superl
                "performance mx", "marathon", "anywhere", "touch mouse", "dark core", "m75", "m65",
                "scimitar", "harpoon", "ironclaw", "katar", "prime wireless", "prime mini")
 GAMEPAD_WORDS = ("controle", "controller", "gamepad", "joystick", "xbox", "dualsense",
-                 "dualshock", "joy-con", "8bitdo")
+                 "dualshock", "joy-con", "8bitdo", "gamesir")
 
 
 def device_kind(name):

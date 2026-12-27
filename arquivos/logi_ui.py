@@ -33,6 +33,7 @@ from logi_8bitdo import *
 from logi_mice import *
 from logi_hidstd import *
 from logi_extra import *
+from logi_gamesir import *
 from logi_compat import *
 
 
@@ -674,6 +675,19 @@ def open_changelog():
 
 
 RELEASE_NOTES = {
+    "2.18": (
+        "Controles GameSir (VID 3537): nova leitura própria, somente leitura, por USB, "
+        "receptor 2.4 GHz e Bluetooth LE pareado.\n\n"
+        "Modelos atendidos: SAPJoy (Tarantula Pro, NovaPro/Super Nova, T4NPro), família "
+        "FF7A (Nova, Nova Vision, T3XS, Cyclone 3 e N3S), FFF0 (Cyclone 2, G7 Pro e G7 Pro "
+        "8K) e BLE (Cyclone Pro e G8+ pareado). O G8+ sem pareamento BLE não é lido; use "
+        "o cabo ou o receptor USB.\n\n"
+        "Enquanto o controle só informa “carregando” sem percentual, o programa mantém o "
+        "último valor conhecido; se nunca houve leitura, aparece “--”. O relatório de "
+        "compatibilidade ganhou a seção 9 (Controles GameSir) e agora tem 12 seções.\n\n"
+        "Implementado a partir de protocolos públicos e testado com simulações, sem "
+        "alterar perfis, luzes, firmware ou pareamento."
+    ),
     "2.17": (
         "Boas-vindas na primeira execução, com os três pontos principais (clique esquerdo "
         "abre o painel de status, clique direito abre o menu completo e nada é enviado pela "
@@ -774,6 +788,10 @@ HELP_SECTIONS = (
      "Quando o aparelho não responde há mais de 5 minutos, o painel, o tooltip e as "
      "Configurações avisam “Sem resposta recente” e mantêm a última leitura conhecida. "
      "Isso não significa que ele desconectou: o aparelho pode estar dormindo."),
+    ("Controles GameSir",
+     "Controles GameSir (VID 3537) são lidos por USB, receptor 2.4 GHz e Bluetooth LE "
+     "pareado, só para a bateria. O G8+ sem pareamento BLE não é consultado (use cabo ou "
+     "receptor). O relatório de compatibilidade mostra as tentativas na seção 9."),
     ("Oculto ≠ desconectado",
      "Ocultar do widget (no painel, no menu ou em Configurações → Dispositivos) só esconde "
      "o cartão do widget; o aparelho continua sendo lido e pode voltar a aparecer a "
@@ -1544,7 +1562,7 @@ def alert_blocked(cfg, kind, now=None):
 # --------------------------------------------------------------------------
 
 SOURCES = (("Logitech", scan), ("HyperX", scan_hyperx), ("8BitDo", scan_8bitdo),
-           ("Extras", scan_extra),
+           ("Extras", scan_extra), ("GameSir", scan_gamesir),
            ("Compx", scan_compx), ("Darmoshark", scan_darmoshark),
            ("Centurion", scan_centurion), ("Bluetooth", scan_bluetooth),
            ("Controles", scan_xinput), ("HID padrão", scan_hid_battery))
@@ -1554,7 +1572,9 @@ def sort_devices(devices, mode, display=lambda n: n, kind_of=device_kind, order=
     """Ordena [(nome, Reading)] conforme o modo escolhido (icon, pct, name ou manual)."""
     items = list(devices)
     if mode == "pct":
-        items.sort(key=lambda t: (t[1].pct, _norm(display(t[0]))))
+        items.sort(key=lambda t: (t[1].pct is None,
+                                  t[1].pct if t[1].pct is not None else 0,
+                                  _norm(display(t[0]))))
     elif mode == "name":
         items.sort(key=lambda t: _norm(display(t[0])))
     elif mode == "manual":
@@ -1601,6 +1621,10 @@ def invalidate_all_caches():
         invalidate_caches()
     except Exception as e:
         log_error("cache Bluetooth/controles:", e)
+    try:
+        invalidate_gamesir_cache()
+    except Exception as e:
+        log_error("cache GameSir:", e)
 
 
 class Monitor:
@@ -1692,7 +1716,8 @@ class Monitor:
             eta = self.discharge_eta(name, r, now)
             if eta is not None:
                 status = f" 🔋 ({format_eta_text(eta)})"
-        text = f"{self.display(name)}: {approx}{r.pct}%" + status
+        pct_txt = "--" if r.pct is None else f"{approx}{r.pct}%"
+        text = f"{self.display(name)}: {pct_txt}" + status
         if now - r.seen > STALE_AFTER:
             text += f" (última leitura às {time.strftime('%H:%M', time.localtime(r.seen))})"
         return text
@@ -1752,7 +1777,7 @@ class Monitor:
             if now - r.seen > STALE_AFTER:
                 continue
             nice = self.display(name)
-            low = r.pct <= self.threshold(name) and not r.charging
+            low = r.pct is not None and r.pct <= self.threshold(name) and not r.charging
             if low:
                 if name not in self.alerted:
                     self.alerted.add(name)
@@ -1763,7 +1788,7 @@ class Monitor:
                 self.alerted.discard(name)
 
             prev = self.prev_pct.get(name)
-            if r.pct >= 100 and prev is not None and prev < 100:
+            if r.pct is not None and r.pct >= 100 and prev is not None and prev < 100:
                 if self.config.enabled(name, "carregada") \
                         and not alert_blocked(self.config, "carregada", now):
                     self._alert("Bateria carregada",
@@ -4455,6 +4480,11 @@ def _probe_source(name):
     if transport in ("jbl", "sony-usb", "sony-bt", "nintendo-bt", "razer", "corsair",
                      "steelseries"):
         return "Extras", scan_extra
+    if transport == "gamesir":
+        def gs():
+            invalidate_gamesir_cache()
+            return scan_gamesir()
+        return "GameSir", gs
     if transport == "compx":
         invalidate_caches()
         return "Compx", scan_compx
@@ -5250,7 +5280,8 @@ if IS_WIN:
                         fn = getattr(self.m, "discharge_eta", None)
                         eta = fn(n, r, now) if fn else None
                 items.append((self.m.kind_of(n), r.pct, r.charging, stale,
-                              r.pct <= self.m.threshold(n) and not r.charging, eta))
+                              r.pct is not None and r.pct <= self.m.threshold(n)
+                              and not r.charging, eta))
             return items
 
         def _style(self):
@@ -5571,7 +5602,8 @@ class TrayApp:
         devices = self.m.visible_devices()
         fresh = [(n, r) for n, r in devices if now - r.seen <= STALE_AFTER]
         if fresh:
-            name, low = min(fresh, key=lambda x: x[1].pct)
+            name, low = min(fresh, key=lambda x: (x[1].pct is None,
+                                                  x[1].pct if x[1].pct is not None else 0))
             self.icon.icon = make_tray_icon(low.pct, low.charging, self.m.threshold(name))
         else:
             self.icon.icon = make_tray_icon(None, False)

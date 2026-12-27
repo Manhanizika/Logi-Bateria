@@ -314,6 +314,12 @@ def _hid_owned(info):
             return True
     except Exception:
         pass
+    try:
+        import logi_gamesir
+        if logi_gamesir.owns_hid(vid, pid):
+            return True
+    except Exception:
+        pass
     return False
 
 

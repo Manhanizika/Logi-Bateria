@@ -1,5 +1,22 @@
 # Histórico de versões — Logi Bateria
 
+## 2.18 — Controles GameSir (USB, receptor 2.4 GHz e Bluetooth LE)
+
+### Novo leitor GameSir (somente leitura)
+- Novo módulo `logi_gamesir.py` para controles **GameSir (VID 3537)**, com os parsers puros separados do acesso ao hardware. **Implementado, não verificado em aparelho real**: os protocolos vêm de projetos abertos e fontes públicas (Wireless-Device-Battery-Monitor/BatteryHub, open-battery, GamesirBatteryTray, NovaBatteryReader, cyclone2-linux) e foram validados com testes simulados.
+- **SAPJoy (página `0xFFA0`):** Tarantula Pro, NovaPro/Super Nova e T4NPro — PIDs `0x100E` (cabo), `0x103E` (receptor compartilhado) e `0x1050` (receptor). Pedido de 32 bytes `07 03 0A 01` + zeros; resposta `06 … 0A 01`, com bateria no byte 13 (`0..100`, `0xFF` = carregando sem percentual; acima de 100 o app limita a 100) e MAC nos bytes 7–12. Vínculos com o mesmo MAC são deduplicados e o cabo (`0x100E`) tem prioridade sobre o receptor; o nome vem da *product string*.
+- **Família FF7A — linha Nova (`0xFF7A`):** Nova/Nova 2/Nova 2 Lite/Nova Lite 2 (`0x1098` receptor, `0x100F` cabo e `0x1040` receptor) aparecem como **GameSir Nova**; Nova Vision (`0x1141`/`0x10BD`) e T3XS (`0x105A`/`0x10BE`) usam o bit 7 do byte 18 como carga e os bits 0–6 como percentual. Pedido `01 01` no report ID 0 (até 64 bytes); respostas `F4 00` e outros formatos são ignoradas.
+- **Cyclone 3 e N3S (`0xFF7A`):** `0x10ED`/`0x10EF` (**GameSir Cyclone 3**) e `0x10E8`/`0x10E9` (**GameSir N3S**) — pedido `00 20 00 04 24`; resposta `20 00 23 …`, percentual no byte 21 e carga no byte 22 (`== 1`).
+- **Cyclone 2, G7 Pro e G7 Pro 8K (`0xFFF0`, uso `0x0040`):** **Cyclone 2** (`0x100B`; o receptor ocioso `0x0575` é ignorado), **G7 Pro** (`0x1022`, `0x6700`, `0x6701`) e **G7 Pro 8K** (`0x10C5`, `0x10C6`, `0x10B8`). Pedido `0F 03` (Cyclone 2) ou `0F F2` (G7); resposta do report `0x12` com percentual no byte 36 e carga no byte 35 (`== 1` no Cyclone 2; bit 0 no G7). No G7, uma resposta só de zeros é descartada.
+- **Bluetooth LE (serviço `8650` / característica `865F`):** **Cyclone Pro** (incluindo o dongle `0x1015`, que indica o caminho BLE) e **G8+ pareado**. Ativa a notificação, envia `01 01` sem resposta e lê a notificação de 19 bytes (ou 20 com prefixo `C9`): último byte `0..100` ou `0xFF` = carregando sem percentual. O acesso usa o GATT do Windows por `ctypes` (`BluetoothApis.dll`/`SetupApi`), só em aparelhos já pareados/conectados; depois a notificação é desligada. O **G8+ sem pareamento BLE** (modo Switch/DS4/Android) não é lido — use o cabo ou o receptor USB.
+- **Controles GameSir em modo GIP/Xbox:** continuam cobertos pelo caminho genérico WGI/XInput quando o Windows informa a bateria real; nenhum protocolo de configuração GameSir é usado.
+
+### Bateria, interface e integração
+- **Percentual mantido durante a carga:** quando o controle só informa “carregando” sem percentual (`0xFF`, ou no caso BLE), o último percentual conhecido é mantido por até 6 horas por chave estável do aparelho. Se nunca houve leitura, a interface mostra **`--`** em vez de um valor inventado; ordenação por bateria, ícone da bandeja, avisos e `--once` foram ajustados para lidar com percentual ausente (o aparelho não é tratado como “bateria baixa”).
+- **Nova fonte “GameSir”** na leitura paralela (depois de *Extras* e antes de *Compx*), com cache BLE próprio invalidado a cada atualização/hotplug e prazo interno (~8 s) para caber no orçamento das fontes. O fallback HID padrão deixa de abrir os PIDs GameSir e as coleções XInput/IG nunca são abertas. Nomes e protocolos ficam registrados com transporte `gamesir`, âncora mascarada (MAC/serial nunca aparecem inteiros) e ícone de controle.
+- **Relatório de compatibilidade:** nova **seção 9) Controles GameSir**, com as tentativas de cada leitor e avisos de modelos ainda não mapeados. As seções seguintes passaram a ser 10) HID padrão, 11) outros USB conhecidos e 12) receptores de outras marcas (o relatório agora tem 12 seções). A fonte também entrou no `--once`, no assistente e no `diagnostico.json`.
+- **Testes:** novo `tests/test_v218_features.py` com os parsers (limites, `0xFF`, bit 7, frames inválidos, prefixo `C9`), tabelas de PIDs, filtro de XInput, retenção de percentual, cache/prazo do BLE, estruturas Win32 do GATT, deduplicação SAPJoy, integração nas fontes e relatório, e guardas de `pct=None` na interface. Suíte com **178 testes**.
+
 ## 2.17 — Ajuda e comunicação: boas-vindas, novidades, manual e relatórios
 
 ### Boas-vindas e novidades

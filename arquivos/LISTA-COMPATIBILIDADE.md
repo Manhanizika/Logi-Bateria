@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.17).
+Atualizada a cada etapa (versão do programa: 2.18).
+
+> **Nota da 2.18:** nova leitura para **controles GameSir (VID 3537)** por USB, receptor 2.4 GHz e Bluetooth LE pareado, **somente leitura** e **implementada sem hardware de teste** (protocolos de projetos abertos e fontes públicas, validados com testes simulados): SAPJoy (Tarantula Pro, NovaPro/Super Nova, T4NPro), FF7A (Nova, Nova Vision, T3XS, Cyclone 3, N3S), FFF0 (Cyclone 2, G7 Pro, G7 Pro 8K) e BLE 8650/865F (Cyclone Pro e G8+ pareado). O relatório de **Verificar compatibilidade...** agora tem **12 seções**: a **seção 9** é a dos controles GameSir; HID padrão foi para a 10, outros USB conhecidos para a 11 e receptores de marcas desconhecidas para a 12. O G8+ sem pareamento BLE não é consultado (use cabo ou receptor USB).
 
 > **Nota da 2.17:** esta versão só mexeu na interface e na comunicação (boas-vindas na primeira execução, janela de novidades uma vez por versão, ajuda/manual e janela de ajuda com F1, link/cópia de SHA-256 na página Sobre, botões de copiar relatório e abrir issue no assistente, e o marcador ≈ com legendas no painel/Configurações); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 
@@ -94,7 +96,7 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | ✅ | **X3 e X11** (receptor 2.4 GHz Beken) | **Testados e funcionando.** Escuta passiva. **Etapa 2.5:** estados 1 = descarregando, 2 = carga completa (100%, sem animação), 3 = carregando (animação azul); durante a carga usa o % novo quando vem na mensagem e, se não vier, o último conhecido. |
 | 🟡 | R1 e X6 (receptor 2.4 GHz Beken) | Mesmo caminho do X3 e X11; sem teste em aparelho real. **Etapa 2.5:** o X6 (modelo 0x10) envia o % em décimos (0x0A = 100%) e é convertido; relatórios de ACK (0x50) são ignorados. |
 | 🟡 | Mouses de receptores Compx: R11 Ultra, ATK, VXE, Lamzu, Fantech, Redragon | Consulta de 17 bytes; **etapa 2.5:** byte 7 = no cabo/carregando (anima), aceita feature report 0x08 como alternativa e layouts antigos (sem report ID), e mais IDs de receptores (373B, 3710, 1B1C, 046A, 1115, 11E4, 128E, 25A7). |
-| ❓ | Warvank X8 | Aguardando o relatório (seção 10) e o teste pelo Bluetooth. |
+| ❓ | Warvank X8 | Aguardando o relatório (seção 11) e o teste pelo Bluetooth. |
 
 ## Darmoshark
 
@@ -158,6 +160,22 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | 🟡 | **Rival 3 Wireless** (1830), **Rival 3 Wireless Gen 2** (1872) e **Rival 650 Wireless** (1726/172B) | Pedido `00 AA 01`; resposta com `r[m]==0xAA`, nível em `r[m+1]` (≤100), carga em `r[m+3]!=0` (Gen 2 não tem flag de carga) e layout alternativo `[nível, ?, carga]`. |
 | 🟡 | **Apex Pro TKL Wireless** (1630/1632) | Escuta passiva na coleção `FFC1`: report `12 VV` (nível em 5 passos + bit 0x80 de carga). |
 
+## GameSir (etapa 2.18)
+
+**Todos os modelos desta seção são somente leitura** — o programa só pergunta o nível/estado de bateria (e, no BLE pareado, ativa a notificação e depois a desliga); nenhum perfil, luz, firmware ou pareamento é alterado. As coleções XInput/IG do controle nunca são abertas. **Nenhum foi testado em aparelho real por nós:** os protocolos vêm de projetos abertos e fontes públicas (Wireless-Device-Battery-Monitor/BatteryHub, open-battery, GamesirBatteryTray, NovaBatteryReader, cyclone2-linux). A **seção 9** do relatório mostra as tentativas de cada leitor.
+
+| Status | Aparelho | Observação |
+|---|---|---|
+| 🟡 | **Tarantula Pro, NovaPro/Super Nova e T4NPro** (SAPJoy, página `0xFFA0`) | PIDs `0x100E` (cabo), `0x103E` (receptor compartilhado) e `0x1050` (receptor). Pedido de 32 bytes `07 03 0A 01` + zeros; resposta `06 … 0A 01`, nível no byte 13 (`0..100`, `0xFF` = carregando sem %, acima de 100 limitado a 100) e MAC nos bytes 7–12. O mesmo MAC em cabo e receptor aparece uma vez só (o cabo tem prioridade); o nome vem da *product string*. |
+| 🟡 | **Nova, Nova 2, Nova 2 Lite e Nova Lite 2** (`0xFF7A`) | PIDs `0x1098` (receptor), `0x100F` (cabo) e `0x1040` (receptor, não testado) aparecem como **GameSir Nova**. Pedido `01 01` (report ID 0); resposta com nível no byte 18 (`0..100` ou `0xFF` = carregando). Respostas `F4 00` e outros formatos são ignoradas. |
+| 🟡 | **Nova Vision** (`0x1141`/`0x10BD`) e **T3XS** (`0x105A`/`0x10BE`) | Mesma consulta `01 01` da linha Nova, mas no byte 18 os bits 0–6 são o percentual e o bit 7 indica carregando. |
+| 🟡 | **Cyclone 3** (`0x10ED`/`0x10EF`) e **N3S** (`0x10E8`/`0x10E9`) | Consulta BaseInfo `00 20 00 04 24`; resposta `20 00 23 …`, nível no byte 21 (≤100) e carga no byte 22 (`== 1`). |
+| 🟡 | **Cyclone 2** (`0x100B`) | Coleção `FFF0:0040`, report `0x12`: pedido `0F 03`; nível no byte 36 e carga no byte 35 (`== 1`). O receptor ocioso `0x0575` é ignorado. |
+| 🟡 | **G7 Pro** (`0x1022`, `0x6700`, `0x6701`) e **G7 Pro 8K** (`0x10C5`, `0x10C6`, `0x10B8`) | Mesma coleção `FFF0:0040`, pedido `0F F2`; nível no byte 36 e carga no bit 0 do byte 35. Uma resposta só de zeros é descartada. |
+| 🟡 | **Cyclone Pro** (incluindo pelo dongle `0x1015`) e **G8+ pareado** (Bluetooth LE) | Serviço GATT `8650` / característica `865F`: ativa a notificação, envia `01 01` sem resposta e lê 19 bytes (ou 20 com prefixo `C9`); último byte `0..100` ou `0xFF` = carregando. Só aparelhos já pareados/conectados no Windows. **O G8+ sem pareamento BLE (modo Switch/DS4/Android) não é lido** — use cabo ou receptor USB. |
+| 🟡 | **Controles GameSir em modo GIP/Xbox** (G7 Pro, G7 SE, Kaleid etc.) | Cobertos pelo caminho genérico WGI/XInput quando o Windows informa a bateria real; nenhum protocolo de configuração GameSir é usado. |
+| 🟡 | **Qualquer GameSir** quando só informa “carregando” sem percentual | O último percentual conhecido é mantido por até 6 horas; se nunca houve leitura, aparece `--` (e não conta como bateria baixa). |
+
 ## Controles (etapa 2.6)
 
 | Status | Aparelho | Observação |
@@ -167,6 +185,7 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | 🟡 | **8BitDo Ultimate 2 e Ultimate 3C+ em modo XInput** | Lidos pelo receptor (seções 8BitDo acima); o mesmo controle não aparece duplicado como "Controle 1" aproximado. O Ultimate 2C (310A), que não é consultado, fica com o nível aproximado do XInput. |
 | 🟡 | DualSense (PS5), DualSense Edge e DualShock 4 (PS4) | **Novo na 2.9:** lidos pelo caminho HID próprio (USB e Bluetooth), veja a seção 2.9. |
 | 🟡 | Switch Pro Controller e Joy-Con (L/R) | **Novo na 2.9:** lidos por Bluetooth pelo caminho HID próprio, veja a seção 2.9. |
+| 🟡 | Controles GameSir (USB, receptor 2.4 GHz e BLE) | **Novo na 2.18:** lidos pelo leitor próprio descrito na seção **GameSir** acima. |
 | ❌ | Protocolo GIP proprietário do Xbox Wireless Adapter | Não implementado. |
 
 ## Caminhos genéricos
@@ -175,7 +194,7 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 |---|---|---|
 | 🟡 | **Qualquer dispositivo HID com o campo padrão de bateria** (etapa 2.6) | Lê o *Battery Level* padrão do HID (uso 0x06:0x20 ou 0x85:0x65) por **feature report ou input report**, só leitura. A carga vem dos usos padrão (0x44/0x45/0x46/0xD0). A escala usa mínimo/máximo lógicos do descritor (com exceção para Apple 0x05AC, 0–255). Um ícone por VID/PID; aparelhos que já têm leitor próprio não são consultados de novo. Recebe o nome do produto. O receptor MAONO PD200W (352F:040E) é ignorado porque o campo padrão dele é enganoso. |
 | 🟡 | **Aparelhos BLE conectados com Battery Service (GATT)** | Veja "Bluetooth e QCY". |
-| ⬜ | Aparelhos que só expõem a bateria por coleção vendor sem protocolo conhecido | Aguardando o relatório (seção 10). |
+| ⬜ | Aparelhos que só expõem a bateria por coleção vendor sem protocolo conhecido | Aguardando o relatório (seção 11). |
 | ❌ | Samsung Galaxy Buds (Buds3 Pro) | Protocolo proprietário, fora do que o Windows informa. |
 
 ## Havit
@@ -204,4 +223,4 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 2. Menu → **Verificar compatibilidade...** e mande o arquivo gerado.
 3. O aparelho muda de 🟡 para ✅ quando a leitura aparece no widget e confere com o valor real da bateria.
 
-O relatório tem 11 seções: 1) Logitech, 2) headset G325, 3) HyperX (interfaces e trocas), 4) 8BitDo (interfaces, relatórios vistos e respostas dos receptores), 5) mouses de receptor 2.4 GHz, 6) Bluetooth/BLE e QCY, 7) aparelhos adicionais — JBL, Sony, Nintendo, Razer, Corsair e SteelSeries (tentativas e respostas), 8) controles (WGI + XInput), 9) bateria por campo HID padrão, 10) outros dispositivos USB de marcas conhecidas e 11) receptores de outras marcas.
+O relatório tem 12 seções: 1) Logitech, 2) headset G325, 3) HyperX (interfaces e trocas), 4) 8BitDo (interfaces, relatórios vistos e respostas dos receptores), 5) mouses de receptor 2.4 GHz, 6) Bluetooth/BLE e QCY, 7) aparelhos adicionais — JBL, Sony, Nintendo, Razer, Corsair e SteelSeries (tentativas e respostas), 8) controles (WGI + XInput), 9) controles GameSir (USB, receptor 2.4 GHz e Bluetooth LE), 10) bateria por campo HID padrão, 11) outros dispositivos USB de marcas conhecidas e 12) receptores de outras marcas.

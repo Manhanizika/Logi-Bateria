@@ -349,8 +349,9 @@ KNOWN_UNSUPPORTED_VIDS = {
             "criptografada que o programa ainda não suporta",
 }
 
-KNOWN_VIDS = ({0x046D, 0x03F0, 0x0951, 0x054C, 0x045E, 0x057E, 0x2DC8, ATTACKSHARK_VID}
-              | set(COMPX_VIDS))      # Logitech, HyperX, Sony, Microsoft, Nintendo, 8BitDo, Attack Shark, Compx
+KNOWN_VIDS = ({0x046D, 0x03F0, 0x0951, 0x054C, 0x045E, 0x057E, 0x2DC8, ATTACKSHARK_VID,
+               0x3537}
+              | set(COMPX_VIDS))      # Logitech, HyperX, Sony, Microsoft, Nintendo, 8BitDo, Attack Shark, Compx, GameSir
 
 
 def unknown_receivers_diagnose(listen_seconds=3):

@@ -14,6 +14,8 @@ Fontes de bateria:
 - Qualquer aparelho com campo de bateria HID padrão.
 - JBL Quantum, Sony DualSense/DualShock 4, Nintendo Switch, Razer, Corsair e SteelSeries
   (implementado sem hardware de teste; somente leitura).
+- Controles GameSir (VID 3537): SAPJoy, FF7A (Nova, Nova Vision, T3XS, Cyclone 3, N3S),
+  FFF0 (Cyclone 2, G7 Pro/8K) e Bluetooth LE (Cyclone Pro e G8+ pareado).
 
 Exibição: widget ao lado da área de notificação (ícone + %), ou um ícone na
 bandeja (--tray, ou automático se a barra não for encontrada).
@@ -43,6 +45,7 @@ Código dividido em módulos (v2.7):
     logi_mice.py    Attack Shark, Compx e Darmoshark
     logi_hidstd.py  campo de bateria HID padrão
     logi_extra.py   JBL, Sony, Nintendo, Razer, Corsair e SteelSeries
+    logi_gamesir.py controles GameSir (USB, 2.4 GHz e Bluetooth LE)
     logi_compat.py  relatório de compatibilidade
     logi_ui.py      configuração, monitor, widget, bandeja e menus
 """
@@ -74,6 +77,8 @@ from logi_hidstd import *  # noqa: F401,F403
 from logi_hidstd import _hid_layout_ok, _hid_scale
 import logi_extra
 from logi_extra import *  # noqa: F401,F403
+import logi_gamesir
+from logi_gamesir import *  # noqa: F401,F403
 import logi_compat
 from logi_compat import *  # noqa: F401,F403
 import logi_ui
@@ -90,7 +95,8 @@ def _print_source(title, source):
     res = safe(source)
     dt = time.perf_counter() - t0
     for n, (pct, ch) in res.items():
-        print(f"  {n}: {pct}%" + (" ⚡" if ch else ""))
+        pct_txt = "--" if pct is None else f"{pct}%"
+        print(f"  {n}: {pct_txt}" + (" ⚡" if ch else ""))
     if not res:
         print("  (nenhum)")
     if TRACE:
@@ -121,6 +127,7 @@ def main():
                               ("HyperX (todos os perfis conhecidos)", scan_hyperx),
                               ("8BitDo (D-input passivo e receptores Ultimate 2 / 3C+)", scan_8bitdo),
                               ("JBL, Sony, Nintendo, Razer, Corsair e SteelSeries", scan_extra),
+                              ("Controles GameSir (SAPJoy, FF7A, FFF0 e Bluetooth LE)", scan_gamesir),
                               ("Mouses em receptor Compx (ATK, VXE, Lamzu...)", scan_compx),
                               ("Mouses Darmoshark (M3, M3S, N3)", scan_darmoshark),
                               ("Headsets Logitech G (Centurion)", scan_centurion),

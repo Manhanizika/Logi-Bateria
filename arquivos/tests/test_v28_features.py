@@ -135,9 +135,9 @@ class DiagnosticoTest(unittest.TestCase):
         core._DEVICE_IDS.pop("Fone Teste", None)
         core.register_identity("Fone Teste", "ble", core.mask_mac("11:22:33:44:55:66"), "estojo")
         orig = {name: getattr(compat, name) for name in
-                ("scan", "scan_hyperx", "scan_8bitdo", "scan_extra", "scan_compx",
-                 "scan_darmoshark", "scan_centurion", "scan_bluetooth", "scan_xinput",
-                 "scan_hid_battery")}
+                ("scan", "scan_hyperx", "scan_8bitdo", "scan_extra", "scan_gamesir",
+                 "scan_compx", "scan_darmoshark", "scan_centurion", "scan_bluetooth",
+                 "scan_xinput", "scan_hid_battery")}
         try:
             compat.scan = lambda: {"Fone Teste": (70, False)}
             for name in orig:
