@@ -743,7 +743,7 @@ class MenuESettingsTest(unittest.TestCase):
         self.assertEqual(top, ["Configurações...", "Dispositivos", "Avisos", "Aparência",
                                "Preferências", "Atualizar agora", "Iniciar com o Windows",
                                "Verificar compatibilidade...", "Verificar atualizações...",
-                               "Sair"])
+                               "Ajuda / Manual...", "Sair"])
         prefs = _menu_find(model, "Preferências")
         self.assertIsNotNone(_menu_find(prefs[2], "Exportar preferências..."))
         self.assertIsNotNone(_menu_find(prefs[2], "Importar preferências..."))

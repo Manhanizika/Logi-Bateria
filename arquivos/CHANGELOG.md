@@ -1,5 +1,37 @@
 # Histórico de versões — Logi Bateria
 
+## 2.17 — Ajuda e comunicação: boas-vindas, novidades, manual e relatórios
+
+### Boas-vindas e novidades
+- **Tela de boas-vindas na primeira execução** (janela Tk própria): explica os três pontos principais — **clique esquerdo** no widget abre o painel de status, **clique direito** abre o menu completo e **nada é enviado pela internet** (o programa só lê a bateria; não há conta, telemetria nem checagem automática). Tem a opção **Não mostrar novamente** (marcada por padrão; desmarcada, a tela volta na próxima abertura), além dos botões **Abrir manual** e **Ajuda (F1)**.
+- **Novidades desta versão:** ao abrir depois de atualizar, uma janela mostra as notas da versão atual (`CHANGELOG.md` local, com resumo embutido de reserva convertido de Markdown para texto), botões **Abrir changelog**, **Abrir manual**, **Ajuda (F1)** e **Fechar**. A última versão vista fica em `seen_version` nas preferências, então a janela aparece uma vez por versão.
+- Novos campos persistidos em `Config`: `welcome_seen` (padrão `False`; preferências antigas sem a chave contam como já vistas) e `seen_version` (validado por `parse_version`), com `mark_welcome_shown()`, `mark_version_seen()`, `welcome_pending()`, `version_news_pending()` e `startup_notice()`. `logi_bateria.py` chama `maybe_show_startup_notice()` uma vez ao abrir.
+
+### Ajuda / Manual e F1
+- Novo item **Ajuda / Manual...** no menu (depois de Verificar atualizações...) e botão **Ajuda / Manual... (F1)** no rodapé das Configurações.
+- Janela de ajuda offline com seções em português (como usar, tempos estimados e ≈, Sem resposta recente, Oculto ≠ desconectado, privacidade e atalhos) e botões **Abrir LEIA-ME.md** e **Abrir changelog**. O manual e o changelog locais abrem pelo `os.startfile` quando existem (o instalador já copia `LEIA-ME.md` para a pasta `app`), com fallback para o link no GitHub se o arquivo faltar.
+- Atalho **F1** abre a ajuda nas janelas do programa: painel de status, Configurações, assistente de compatibilidade, boas-vindas, novidades e a própria ajuda; `Esc` fecha.
+
+### Página Sobre e verificação de atualizações
+- Link clicável **Abrir página da release no GitHub** (aponta para a release verificada ou para a página `latest`).
+- Botão **Copiar SHA-256** ao lado de **Verificar atualizações...** (habilitado quando a release informa o hash; copia `LogiBateria.exe SHA-256: ...` e, se houver, `LogiBateria.rar SHA-256: ...`).
+- Mensagem de resultado mais clara e com horário: **“Você está na versão mais recente (X) — verificado manualmente agora às HH:MM.”**, **“Atualização disponível: versão Y ...”** e, em falha, **“Não foi possível verificar atualizações agora (tentativa manual às HH:MM).”**. Continua tudo sob clique manual.
+
+### Assistente de compatibilidade
+- Novos botões **Copiar relatório** (lê o `compatibilidade.txt` salvo ou gera o relatório na hora, em segundo plano, e copia para a área de transferência) e **Abrir issue no GitHub** (abre `issues/new` com título e corpo pré-preenchidos com a versão do Logi Bateria e o sistema operacional, e instruções para anexar o relatório). Nada é enviado automaticamente: o navegador só abre e o usuário revisa e envia.
+- Atalho **F1** abre a ajuda também no assistente.
+
+### Linguagem visual consistente
+- O marcador **≈** de percentual aproximado (controles XInput e aparelhos equivalentes) agora aparece também no **painel de status** (porcentagem do cartão) e na página **Dispositivos** das Configurações, além do rótulo do menu e do tooltip, onde já era usado.
+- Legendas explicativas (`APPROX_HINT`, `STALE_HINT`, `HIDDEN_HINT`) no rodapé do painel e no card **Como ler esta página** em Configurações → Dispositivos: **“≈ = percentual aproximado (4 níveis do XInput)”**, **“Sem resposta recente = ... não significa desconectado”** e **“Oculto ≠ desconectado: o aparelho continua sendo lido e só não aparece no widget”**.
+- Na página Dispositivos, cada aparelho indica **Percentual aproximado (≈)**, **Oculto do widget ≠ desconectado** e **Sem resposta recente (não significa desconectado)** quando for o caso.
+- Privacidade mantida: somente leitura, sem telemetria, sem checagem automática; `open_url` e as consultas externas só rodam por clique manual.
+
+### Testes e versão
+- Testes novos em `tests/test_v217_features.py` (23 testes): primeira execução, `welcome_seen`/`seen_version`, preferências antigas, aviso de novidades uma vez por versão, sanitização, `maybe_show_startup_notice`, textos de boas-vindas, notas do CHANGELOG e Markdown, seções de ajuda, manual/changelog locais, `open_help`/`open_url`/clipboard, item de ajuda no menu, link da release, `update_sha256_text`, mensagem com horário HH:MM, cópia de SHA-256 no Sobre, botões do assistente, `assistant_report_text`, `build_issue_url`, `device_settings_info`, marcador ≈ no painel/Configurações/tooltip e legendas.
+- Teste de ordem do menu em `tests/test_v29_features.py` atualizado com **Ajuda / Manual...**: 157 testes no total.
+- Versão 2.17 (`APP_VERSION`, `instalar_core.ps1`, `versao_info.txt` 2.17.0.0), `SHA256SUMS.txt` regenerado e `dist\LogiBateria.exe` recompilado.
+
 ## 2.16 — Ações nas Configurações, painel de status e atualização sob demanda
 
 ### Configurações com todas as ações

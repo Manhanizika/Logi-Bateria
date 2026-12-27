@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.16).
+Atualizada a cada etapa (versão do programa: 2.17).
+
+> **Nota da 2.17:** esta versão só mexeu na interface e na comunicação (boas-vindas na primeira execução, janela de novidades uma vez por versão, ajuda/manual e janela de ajuda com F1, link/cópia de SHA-256 na página Sobre, botões de copiar relatório e abrir issue no assistente, e o marcador ≈ com legendas no painel/Configurações); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 
 > **Nota da 2.16:** esta versão só mexeu na interface e na verificação de atualizações sob demanda (ações por aparelho na janela de Configurações, painel de status no clique esquerdo do widget, botões de silêncio temporário nas Configurações e o item "Verificar atualizações..."); nenhum protocolo, leitor ou aparelho mudou. Vale o que está registrado abaixo.
 

@@ -6,6 +6,7 @@ import gc
 import io
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -15,7 +16,9 @@ import tkinter as tk
 import tkinter.font as tkfont
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
+import webbrowser
 
 import logi_hid as hid
 import pystray
@@ -55,7 +58,17 @@ SHORT_KIND_LABELS = {"headset": "Fone", "mouse": "Mouse", "keyboard": "Teclado",
 GITHUB_REPO = "Manhanizika/Logi-Bateria"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+ISSUES_URL = f"https://github.com/{GITHUB_REPO}/issues"
+NEW_ISSUE_URL = f"{ISSUES_URL}/new"
+MANUAL_URL = f"https://github.com/{GITHUB_REPO}/blob/main/arquivos/LEIA-ME.md"
+CHANGELOG_URL = f"https://github.com/{GITHUB_REPO}/blob/main/arquivos/CHANGELOG.md"
 UPDATE_TIMEOUT = 8
+APPROX_MARK = "≈"
+APPROX_HINT = "≈ = percentual aproximado (4 níveis do XInput)."
+STALE_HINT = ("Sem resposta recente = o aparelho não respondeu nos últimos 5 min; "
+              "não significa desconectado.")
+HIDDEN_HINT = ("Oculto ≠ desconectado: o aparelho continua sendo lido e só não aparece no "
+               "widget.")
 
 
 def hex_to_rgb(h):
@@ -113,17 +126,21 @@ class Config:
                 "notify_mode": "normal", "hotkeys": dict(HOTKEY_DEFAULTS),
                 "snooze_until": 0, "quiet_enabled": False,
                 "quiet_start": QUIET_DEFAULT_START, "quiet_end": QUIET_DEFAULT_END,
-                "quiet_keep_low": True}
+                "quiet_keep_low": True, "welcome_seen": False, "seen_version": ""}
 
     def __init__(self):
         self.data = copy.deepcopy(self.DEFAULTS)
+        self.first_run = True
         for path in (CONFIG_PATH, LEGACY_CONFIG_PATH):
             try:
                 with open(path, encoding="utf-8") as f:
-                    self._merge(json.load(f))
-                break
+                    loaded = json.load(f)
             except (OSError, ValueError):
                 continue
+            if isinstance(loaded, dict):
+                self.first_run = False
+                self._merge(loaded)
+                break
 
     def _merge(self, loaded):
         if not isinstance(loaded, dict):
@@ -186,6 +203,10 @@ class Config:
             d[key] = parsed if parsed is not None else default
         d["quiet_enabled"] = bool(loaded.get("quiet_enabled", False))
         d["quiet_keep_low"] = bool(loaded.get("quiet_keep_low", True))
+        # Preferências antigas (sem a chave) já passaram pelas boas-vindas.
+        d["welcome_seen"] = bool(loaded.get("welcome_seen", True))
+        seen = loaded.get("seen_version")
+        d["seen_version"] = seen.strip() if isinstance(seen, str) and parse_version(seen) else ""
 
     def save(self):
         try:
@@ -193,6 +214,20 @@ class Config:
                 json.dump(self.data, f, ensure_ascii=False, indent=2)
         except OSError as e:
             log_error("não consegui gravar a configuração:", e)
+
+    def mark_welcome_shown(self, dont_show_again=True, version=APP_VERSION):
+        """Fecha as boas-vindas: guarda a escolha e marca a versão atual como vista."""
+        if dont_show_again:
+            self.data["welcome_seen"] = True
+        seen = self.data.get("seen_version") or ""
+        if not parse_version(seen) or is_newer_version(version, seen):
+            self.data["seen_version"] = version
+        self.save()
+
+    def mark_version_seen(self, version=APP_VERSION):
+        """Marca a versão cujas novidades já foram mostradas."""
+        self.data["seen_version"] = str(version)
+        self.save()
 
     def set(self, key, value):
         self.data[key] = value
@@ -319,6 +354,38 @@ def apply_device_rename(cfg, name, text):
     return cfg.display_name(name)
 
 
+def device_settings_info(name, r, now=None, hidden=False, approx=None, original=False):
+    """Linhas de informação de um aparelho na página Dispositivos."""
+    now = time.time() if now is None else float(now)
+    approx = (name in APPROX_NAMES) if approx is None else bool(approx)
+    info = []
+    if approx:
+        info.append(f"Percentual aproximado ({APPROX_MARK})")
+    if original:
+        info.append(f"Nome original: {name}")
+    if hidden:
+        info.append("Oculto do widget ≠ desconectado")
+    if r is not None:
+        try:
+            when = time.strftime("%H:%M", time.localtime(r.seen))
+        except Exception:
+            when = "?"
+        mark = APPROX_MARK if approx else ""
+        pct_txt = "--" if r.pct is None else f"{mark}{r.pct}%"
+        if getattr(r, "charging", False):
+            pct_txt += " ⚡"
+        info.append(f"Última leitura: {pct_txt} às {when}")
+        try:
+            stale = (now - r.seen) > STALE_AFTER
+        except Exception:
+            stale = False
+        if stale:
+            info.append("Sem resposta recente (não significa desconectado)")
+    else:
+        info.append("Sem leitura recente")
+    return info
+
+
 def notify_monitor_update(m):
     """Chama m.on_update (se existir) para redesenhar o widget após uma ação."""
     cb = getattr(m, "on_update", None)
@@ -413,12 +480,26 @@ def extract_release_info(payload, current=APP_VERSION):
     }
 
 
-def format_update_message(info):
+def update_sha256_text(info):
+    """Linhas de SHA-256 para exibir/copiar (vazio se a release não informou)."""
+    info = info if isinstance(info, dict) else {}
+    exe_sha = info.get("exe_sha256") or info.get("sha256")
+    rar_sha = info.get("rar_sha256")
+    lines = []
+    if exe_sha:
+        lines.append(f"LogiBateria.exe SHA-256: {exe_sha}")
+    if rar_sha:
+        lines.append(f"LogiBateria.rar SHA-256: {rar_sha}")
+    return "\n".join(lines)
+
+
+def format_update_message(info, now=None):
     """Texto exibido ao usuário após 'Verificar atualizações...'."""
     info = info if isinstance(info, dict) else {}
+    when = time.strftime("%H:%M", time.localtime(time.time() if now is None else float(now)))
     if not info.get("ok", False):
         detail = info.get("error") or "falha desconhecida"
-        return ("Não foi possível verificar atualizações agora.\n"
+        return (f"Não foi possível verificar atualizações agora (tentativa manual às {when}).\n"
                 f"Detalhe: {detail}\n"
                 f"Página de versões: {info.get('url') or RELEASES_URL}\n\n"
                 "A consulta é feita somente quando você clica; nada é verificado em "
@@ -426,17 +507,16 @@ def format_update_message(info):
     current = info.get("current") or APP_VERSION
     latest = info.get("version") or info.get("tag") or "?"
     if info.get("newer"):
-        head = f"Atualização disponível: versão {latest} (você tem {current})."
+        head = (f"Atualização disponível: versão {latest} (você tem {current}) — "
+                f"verificado manualmente agora às {when}.")
     else:
-        head = f"Você já está na versão mais recente ({current})."
+        head = (f"Você está na versão mais recente ({current}) — "
+                f"verificado manualmente agora às {when}.")
     lines = [head, f"Página da versão: {info.get('url') or RELEASES_URL}"]
-    exe_sha = info.get("exe_sha256") or info.get("sha256")
-    rar_sha = info.get("rar_sha256")
-    if exe_sha:
-        lines.append(f"LogiBateria.exe SHA-256: {exe_sha}")
-    if rar_sha:
-        lines.append(f"LogiBateria.rar SHA-256: {rar_sha}")
-    if not exe_sha and not rar_sha:
+    shas = update_sha256_text(info)
+    if shas:
+        lines.append(shas)
+    else:
         lines.append("SHA-256: a release não informou o hash dos arquivos.")
     notes = (info.get("notes") or "").strip()
     if notes:
@@ -507,6 +587,560 @@ def check_updates_async(on_done=None):
 
 
 # --------------------------------------------------------------------------
+# Links, documentos, notas da versão, boas-vindas e ajuda
+# --------------------------------------------------------------------------
+
+def open_url(url):
+    """Abre uma URL no navegador padrão (somente por ação manual)."""
+    if not isinstance(url, str) or not url.strip():
+        return False
+    url = url.strip()
+    try:
+        if webbrowser.open(url, new=2):
+            return True
+    except Exception as e:
+        log_error("abrir URL no navegador falhou:", e)
+    try:
+        if IS_WIN:
+            os.startfile(url)
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", url])
+            return True
+    except Exception as e:
+        log_error("abrir URL falhou:", e)
+    return False
+
+
+def _doc_candidates(name):
+    dirs = []
+    if FROZEN:
+        try:
+            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+            dirs.extend([exe_dir, os.path.dirname(exe_dir)])
+        except Exception:
+            pass
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.append(meipass)
+    dirs.extend([SCRIPT_DIR, os.path.dirname(SCRIPT_DIR), APP_DIR])
+    out = []
+    base_name = os.path.basename(str(name))
+    for d in dirs:
+        if not d:
+            continue
+        p = os.path.join(d, base_name)
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def doc_path(name):
+    """Caminho de um documento (LEIA-ME.md, CHANGELOG.md) ao lado do app, ou None."""
+    for p in _doc_candidates(name):
+        try:
+            if os.path.isfile(p):
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def open_local_document(name, fallback_url=None):
+    """Abre um documento local; se não existir, abre o link de fallback no navegador."""
+    path = doc_path(name)
+    if path:
+        try:
+            if IS_WIN:
+                os.startfile(path)
+                return path
+            if open_url("file://" + path.replace("\\", "/")):
+                return path
+        except Exception as e:
+            log_error("abrir documento falhou:", e)
+    if fallback_url:
+        open_url(fallback_url)
+    return None
+
+
+def open_manual():
+    """Abre o LEIA-ME.md local (ou o manual no GitHub se o arquivo não existir)."""
+    return open_local_document("LEIA-ME.md", MANUAL_URL)
+
+
+def open_changelog():
+    """Abre o CHANGELOG.md local (ou o changelog no GitHub se o arquivo não existir)."""
+    return open_local_document("CHANGELOG.md", CHANGELOG_URL)
+
+
+RELEASE_NOTES = {
+    "2.17": (
+        "Boas-vindas na primeira execução, com os três pontos principais (clique esquerdo "
+        "abre o painel de status, clique direito abre o menu completo e nada é enviado pela "
+        "internet) e a opção “Não mostrar novamente”.\n\n"
+        "Novidades desta versão: ao abrir depois de atualizar, uma janela mostra o que mudou "
+        "e guarda a última versão vista; o botão “Abrir changelog” mostra o histórico completo.\n\n"
+        "Ajuda em todo lugar: item “Ajuda / Manual...” no menu e nas Configurações, atalho F1 "
+        "nas janelas do programa e uma janela de ajuda com botão para abrir o LEIA-ME.md.\n\n"
+        "Sobre: link da release clicável, botão “Copiar SHA-256” e feedback com o horário da "
+        "verificação manual (“Você está na versão mais recente — verificado manualmente agora "
+        "às HH:MM”).\n\n"
+        "Assistente de compatibilidade: botões “Copiar relatório” e “Abrir issue no GitHub” "
+        "(a issue abre com a versão e o sistema preenchidos; nada é enviado automaticamente).\n\n"
+        "Linguagem visual: o indicador ≈ de percentual aproximado aparece no painel, nas "
+        "Configurações e no tooltip; “Sem resposta recente” e “Oculto ≠ desconectado” "
+        "ganharam explicações claras."
+    ),
+}
+
+
+def _extract_changelog_section(text, version):
+    parsed = parse_version(version)
+    want = f"{parsed[0]}.{parsed[1]}" if len(parsed) >= 2 else str(version or "").strip()
+    if not want:
+        return ""
+    pattern = re.compile(r"^##\s+v?" + re.escape(want) + r"(?![\d.])", re.IGNORECASE)
+    out, inside = [], False
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if inside:
+                break
+            if pattern.match(stripped):
+                inside = True
+            continue
+        if inside:
+            out.append(line.rstrip())
+    return "\n".join(out).strip()
+
+
+def version_notes(version=APP_VERSION):
+    """Notas da versão no CHANGELOG.md local (ou resumo embutido, se faltar)."""
+    path = doc_path("CHANGELOG.md")
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                section = _extract_changelog_section(f.read(), version)
+            if section:
+                return section
+        except OSError as e:
+            log_error("ler changelog falhou:", e)
+    parsed = parse_version(version)
+    key = f"{parsed[0]}.{parsed[1]}" if len(parsed) >= 2 else str(version)
+    text = (RELEASE_NOTES.get(key) or RELEASE_NOTES.get(str(version)) or "").strip()
+    return text or f"Consulte o changelog para ver o que mudou na versão {version}."
+
+
+def markdown_to_text(text):
+    """Converte o Markdown simples do changelog em texto legível para a janela Tk."""
+    out = []
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+            continue
+        if stripped.startswith("### "):
+            out.append("▸ " + stripped[4:].strip())
+        elif stripped.startswith("## "):
+            out.append(stripped[3:].strip())
+        else:
+            out.append(re.sub(r"^(\s*)[-*]\s+", r"\1• ", line))
+    return "\n".join(out).replace("**", "").replace("`", "").strip()
+
+
+WELCOME_POINTS = (
+    ("Clique esquerdo no widget",
+     "Abre o painel de status com cada aparelho: ícone, porcentagem, tempo estimado, "
+     "última leitura e ações rápidas (Testar leitura, Ocultar e Renomear...)."),
+    ("Clique direito no widget",
+     "Abre o menu completo: Configurações..., Dispositivos, Avisos, Aparência, "
+     "Preferências, Ajuda / Manual... e mais."),
+    ("Nada é enviado pela internet",
+     "O Logi Bateria só lê a bateria dos aparelhos. Não há conta, telemetria nem "
+     "checagem automática; consultas externas (atualizações e issues) só acontecem "
+     "quando você clica."),
+)
+
+HELP_SECTIONS = (
+    ("Como usar",
+     "Clique esquerdo no widget abre o painel de status; clique direito abre o menu "
+     "completo. As Configurações... ficam no topo do menu."),
+    ("Tempos estimados e ≈",
+     "Quando um aparelho carrega ou usa bateria, o menu e o tooltip mostram uma estimativa "
+     "(ex.: ≈35 min restantes). O sinal ≈ também aparece quando o percentual é aproximado "
+     "(controles XInput têm 4 níveis: 25, 50, 75 e 100%)."),
+    ("Sem resposta recente",
+     "Quando o aparelho não responde há mais de 5 minutos, o painel, o tooltip e as "
+     "Configurações avisam “Sem resposta recente” e mantêm a última leitura conhecida. "
+     "Isso não significa que ele desconectou: o aparelho pode estar dormindo."),
+    ("Oculto ≠ desconectado",
+     "Ocultar do widget (no painel, no menu ou em Configurações → Dispositivos) só esconde "
+     "o cartão do widget; o aparelho continua sendo lido e pode voltar a aparecer a "
+     "qualquer momento."),
+    ("Privacidade",
+     "O Logi Bateria só lê a bateria dos aparelhos: não pareia, não muda configurações e "
+     "não envia telemetria. Consultas externas (Verificar atualizações... e Abrir issue no "
+     "GitHub) só acontecem por clique manual; nada do usuário é enviado automaticamente."),
+    ("Atalhos",
+     "F1 abre esta ajuda nas janelas do programa; Esc fecha. Atalhos globais opcionais "
+     "(Ctrl+Alt+B e Ctrl+Alt+C) podem ser trocados em Configurações → Atalhos."),
+)
+
+
+def help_sections():
+    """Seções da janela de ajuda (lista de (título, texto))."""
+    return list(HELP_SECTIONS)
+
+
+def welcome_pending(cfg):
+    data = cfg.data if hasattr(cfg, "data") else (cfg or {})
+    return not bool(data.get("welcome_seen", False))
+
+
+def version_news_pending(cfg, current=APP_VERSION):
+    data = cfg.data if hasattr(cfg, "data") else (cfg or {})
+    seen = data.get("seen_version") or ""
+    if not parse_version(seen):
+        return True
+    return is_newer_version(current, seen)
+
+
+def startup_notice(cfg, current=APP_VERSION):
+    """'welcome' na primeira execução, 'news' após atualizar, ou None."""
+    if welcome_pending(cfg):
+        return "welcome"
+    if version_news_pending(cfg, current):
+        return "news"
+    return None
+
+
+def build_issue_url(version=APP_VERSION, system=None):
+    """URL de nova issue com versão e sistema preenchidos (nada é enviado sozinho)."""
+    system = system or platform.platform()
+    title = f"Aparelho não aparece no Logi Bateria (v{version})"
+    body = (
+        "### Aparelho\n"
+        "- Modelo:\n"
+        "- Como está conectado (receptor, cabo ou Bluetooth):\n\n"
+        "### O que acontece\n"
+        "\n\n"
+        "### Relatório\n"
+        "Anexe o arquivo `compatibilidade.txt` ou cole o conteúdo do botão "
+        "**Copiar relatório** do assistente (MACs e seriais já vão mascarados).\n\n"
+        "---\n"
+        f"Logi Bateria {version}\n"
+        f"Sistema: {system}\n"
+    )
+    return NEW_ISSUE_URL + "?" + urllib.parse.urlencode({"title": title, "body": body})
+
+
+ASSISTANT_BUTTONS = ("Copiar relatório", "Abrir issue no GitHub")
+
+
+def assistant_report_text(path=None):
+    """Texto do relatório de compatibilidade para copiar (arquivo salvo ou gera agora)."""
+    p = path or COMPAT_PATH
+    try:
+        with open(p, encoding="utf-8") as f:
+            text = f.read()
+        if text.strip():
+            return text
+    except OSError:
+        pass
+    try:
+        return compat_report()
+    except Exception as e:
+        log_error("gerar relatório para copiar falhou:", e)
+        return ""
+
+
+def release_page_url(info=None):
+    """URL da página da release (a última verificada ou a página 'latest')."""
+    info = info if isinstance(info, dict) else {}
+    return str(info.get("url") or RELEASES_URL)
+
+
+def copy_to_clipboard(widget, text):
+    """Copia texto para a área de transferência do Windows/Tk; True se copiou."""
+    if not isinstance(text, str):
+        text = "" if text is None else str(text)
+    try:
+        widget.clipboard_clear()
+        widget.clipboard_append(text)
+        widget.update_idletasks()
+        return True
+    except Exception as e:
+        log_error("copiar para a área de transferência falhou:", e)
+        return False
+
+
+_WINDOW_LOCKS = {}
+_WINDOWS_OPEN = set()
+
+
+def _open_tk_window(name, builder):
+    """Abre uma janela Tk em thread própria, no máximo uma por nome."""
+    lock = _WINDOW_LOCKS.setdefault(name, threading.Lock())
+    with lock:
+        if name in _WINDOWS_OPEN:
+            return False
+        _WINDOWS_OPEN.add(name)
+
+    def run():
+        root = None
+        try:
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+            root = tk.Tk()
+            pal = settings_palette(apps_are_dark())
+            try:
+                dpi = root.winfo_fpixels("1i")
+                scale = max(1.0, dpi / 96.0)
+                root.tk.call("tk", "scaling", dpi / 72.0)
+            except Exception:
+                scale = 1.0
+            families = set(tkfont.families(root))
+            family = "Segoe UI" if "Segoe UI" in families else "TkDefaultFont"
+
+            def px(n):
+                return max(1, int(round(n * scale)))
+
+            def font(size, weight="normal"):
+                return (family, size, weight) if weight != "normal" else (family, size)
+
+            builder(root, pal, px, font)
+            root.mainloop()
+            root = None
+            gc.collect()
+        except Exception as e:
+            log_error(f"janela {name} falhou:", e)
+        finally:
+            with lock:
+                _WINDOWS_OPEN.discard(name)
+
+    threading.Thread(target=run, daemon=True, name=f"janela-{name}").start()
+    return True
+
+
+def _dialog_button(parent, pal, px, font, text, command, primary=False):
+    return tk.Button(
+        parent, text=text, command=command,
+        font=font(9, "bold" if primary else "normal"),
+        bg=pal["accent"] if primary else pal["btn"],
+        fg=pal["accent_text"] if primary else pal["text"],
+        activebackground=pal["accent_hover"] if primary else pal["hover"],
+        activeforeground=pal["accent_text"] if primary else pal["text"],
+        disabledforeground=pal["muted"], relief="flat", bd=0,
+        highlightthickness=1, highlightbackground=pal["border"],
+        highlightcolor=pal["accent"], padx=px(14), pady=px(6), cursor="hand2")
+
+
+def _readonly_text(parent, pal, px, font, text, height=12):
+    box = tk.Frame(parent, bg=pal["card"], highlightbackground=pal["border"],
+                   highlightthickness=1)
+    txt = tk.Text(box, height=height, wrap="word", bg=pal["card"], fg=pal["text"],
+                  font=font(9), relief="flat", bd=0, padx=px(10), pady=px(8),
+                  insertwidth=0, highlightthickness=0, cursor="arrow")
+    bar = tk.Scrollbar(box, command=txt.yview)
+    txt.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    txt.pack(side="left", fill="both", expand=True)
+    txt.insert("1.0", text)
+    txt.configure(state="disabled")
+    return box, txt
+
+
+def welcome_message():
+    """Texto resumido dos três pontos mostrados nas boas-vindas."""
+    return "\n\n".join(f"{title}: {body}" for title, body in WELCOME_POINTS)
+
+
+def help_window_text():
+    """Texto da janela de ajuda (seções em português)."""
+    return "\n\n".join(f"■ {title}\n{body}" for title, body in HELP_SECTIONS)
+
+
+def open_welcome_window(cfg):
+    """Tela de boas-vindas da primeira execução (Tk em thread própria)."""
+    def build(root, pal, px, font):
+        root.title("Bem-vindo ao Logi Bateria")
+        root.configure(bg=pal["bg"])
+        w, h = px(520), px(470)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        root.minsize(px(420), px(380))
+        card = tk.Frame(root, bg=pal["card"], highlightbackground=pal["border"],
+                        highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=px(18), pady=(px(18), px(10)))
+        tk.Label(card, text="Bem-vindo ao Logi Bateria", bg=pal["card"], fg=pal["text"],
+                 font=font(15, "bold"), anchor="w").pack(fill="x", padx=px(18),
+                                                         pady=(px(16), 0))
+        tk.Label(card, text="Três pontos para começar:", bg=pal["card"], fg=pal["muted"],
+                 font=font(9), anchor="w").pack(fill="x", padx=px(18), pady=(px(2), px(10)))
+        for i, (title, body) in enumerate(WELCOME_POINTS, 1):
+            row = tk.Frame(card, bg=pal["card"])
+            row.pack(fill="x", padx=px(18), pady=(0, px(10)))
+            tk.Label(row, text=str(i), bg=pal["accent"], fg=pal["accent_text"],
+                     font=font(9, "bold"), width=2).pack(side="left", anchor="n")
+            col = tk.Frame(row, bg=pal["card"])
+            col.pack(side="left", fill="x", expand=True, padx=(px(10), 0))
+            tk.Label(col, text=title, bg=pal["card"], fg=pal["text"],
+                     font=font(9, "bold"), anchor="w").pack(fill="x")
+            lbl = tk.Label(col, text=body, bg=pal["card"], fg=pal["muted"], font=font(8),
+                           anchor="w", justify="left", wraplength=px(400))
+            lbl.pack(fill="x")
+
+            def _wrap(e, l=lbl):
+                try:
+                    l.configure(wraplength=max(px(160), e.width - px(2)))
+                except Exception:
+                    pass
+
+            col.bind("<Configure>", _wrap)
+        dont = tk.BooleanVar(value=True)
+        tk.Checkbutton(card, text="Não mostrar novamente", variable=dont, bg=pal["card"],
+                       fg=pal["text"], activebackground=pal["card"],
+                       activeforeground=pal["text"], selectcolor=pal["input_bg"],
+                       font=font(9), anchor="w", highlightthickness=0, bd=0).pack(
+            fill="x", padx=px(18))
+        bar = tk.Frame(root, bg=pal["bg"])
+        bar.pack(fill="x", padx=px(18), pady=(0, px(14)))
+
+        def close():
+            try:
+                cfg.mark_welcome_shown(bool(dont.get()), APP_VERSION)
+            except Exception as e:
+                log_error("salvar boas-vindas falhou:", e)
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        _dialog_button(bar, pal, px, font, "Fechar", close, primary=True).pack(side="right")
+        _dialog_button(bar, pal, px, font, "Abrir manual", open_manual).pack(
+            side="right", padx=(0, px(8)))
+        _dialog_button(bar, pal, px, font, "Ajuda (F1)", open_help).pack(side="left")
+        root.protocol("WM_DELETE_WINDOW", close)
+        root.bind("<Escape>", lambda e: close())
+        root.bind("<F1>", lambda e: open_help())
+
+    return _open_tk_window("boas-vindas", build)
+
+
+def open_news_window(cfg, version=APP_VERSION):
+    """Janela 'Novidades desta versão' exibida uma vez após atualizar."""
+    def build(root, pal, px, font):
+        root.title(f"Novidades do Logi Bateria {version}")
+        root.configure(bg=pal["bg"])
+        w, h = px(600), px(500)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        root.minsize(px(440), px(380))
+        card = tk.Frame(root, bg=pal["card"], highlightbackground=pal["border"],
+                        highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=px(18), pady=(px(18), px(10)))
+        tk.Label(card, text="Novidades desta versão", bg=pal["card"], fg=pal["text"],
+                 font=font(14, "bold"), anchor="w").pack(fill="x", padx=px(18),
+                                                         pady=(px(14), 0))
+        tk.Label(card, text=f"Logi Bateria {version} — o que mudou desde a última versão vista:",
+                 bg=pal["card"], fg=pal["muted"], font=font(9), anchor="w",
+                 justify="left", wraplength=px(480)).pack(fill="x", padx=px(18),
+                                                           pady=(px(2), px(10)))
+        box, _txt = _readonly_text(card, pal, px, font,
+                                   markdown_to_text(version_notes(version)), height=14)
+        box.pack(fill="both", expand=True, padx=px(18), pady=(0, px(10)))
+        bar = tk.Frame(root, bg=pal["bg"])
+        bar.pack(fill="x", padx=px(18), pady=(0, px(14)))
+
+        def close():
+            try:
+                cfg.mark_version_seen(version)
+            except Exception as e:
+                log_error("salvar versão vista falhou:", e)
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        _dialog_button(bar, pal, px, font, "Fechar", close, primary=True).pack(side="right")
+        _dialog_button(bar, pal, px, font, "Abrir changelog", open_changelog).pack(
+            side="right", padx=(0, px(8)))
+        _dialog_button(bar, pal, px, font, "Abrir manual", open_manual).pack(
+            side="right", padx=(0, px(8)))
+        _dialog_button(bar, pal, px, font, "Ajuda (F1)", open_help).pack(side="left")
+        root.protocol("WM_DELETE_WINDOW", close)
+        root.bind("<Escape>", lambda e: close())
+        root.bind("<F1>", lambda e: open_help())
+
+    return _open_tk_window("novidades", build)
+
+
+def open_help_window():
+    """Janela de ajuda com seções, manual, changelog e atalho F1."""
+    def build(root, pal, px, font):
+        root.title("Ajuda — Logi Bateria")
+        root.configure(bg=pal["bg"])
+        w, h = px(600), px(520)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        root.minsize(px(440), px(380))
+        card = tk.Frame(root, bg=pal["card"], highlightbackground=pal["border"],
+                        highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=px(18), pady=(px(18), px(10)))
+        tk.Label(card, text="Ajuda do Logi Bateria", bg=pal["card"], fg=pal["text"],
+                 font=font(14, "bold"), anchor="w").pack(fill="x", padx=px(18),
+                                                         pady=(px(14), 0))
+        tk.Label(card, text=f"Versão {APP_VERSION} — funciona offline; nada é enviado pela internet.",
+                 bg=pal["card"], fg=pal["muted"], font=font(9), anchor="w").pack(
+            fill="x", padx=px(18), pady=(px(2), px(10)))
+        box, _txt = _readonly_text(card, pal, px, font, help_window_text(), height=14)
+        box.pack(fill="both", expand=True, padx=px(18), pady=(0, px(10)))
+        bar = tk.Frame(root, bg=pal["bg"])
+        bar.pack(fill="x", padx=px(18), pady=(0, px(14)))
+
+        def close():
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        _dialog_button(bar, pal, px, font, "Fechar", close, primary=True).pack(side="right")
+        _dialog_button(bar, pal, px, font, "Abrir LEIA-ME.md", open_manual).pack(
+            side="right", padx=(0, px(8)))
+        _dialog_button(bar, pal, px, font, "Abrir changelog", open_changelog).pack(
+            side="right", padx=(0, px(8)))
+        root.protocol("WM_DELETE_WINDOW", close)
+        root.bind("<Escape>", lambda e: close())
+
+    return _open_tk_window("ajuda", build)
+
+
+def open_help():
+    """Item 'Ajuda / Manual...' e atalho F1: abre a janela de ajuda (com LEIA-ME.md)."""
+    return open_help_window()
+
+
+def maybe_show_startup_notice(cfg):
+    """Decide o que mostrar ao abrir: boas-vindas ou novidades desta versão."""
+    try:
+        kind = startup_notice(cfg)
+    except Exception as e:
+        log_error("decidir boas-vindas/novidades falhou:", e)
+        return None
+    if kind == "welcome":
+        open_welcome_window(cfg)
+    elif kind == "news":
+        open_news_window(cfg)
+    return kind
+
+
+# --------------------------------------------------------------------------
 # Painel de status ao clicar no widget
 # --------------------------------------------------------------------------
 
@@ -557,6 +1191,7 @@ def device_status_entries(m, now=None):
         entries.append({
             "name": name, "display": m.display(name), "kind": m.kind_of(name),
             "pct": r.pct, "charging": charging, "stale": stale, "low": low,
+            "approx": name in APPROX_NAMES,
             "eta": eta, "eta_text": eta_text, "seen": r.seen, "when": when,
             "source": source, "last_read": last_read,
         })
@@ -566,8 +1201,21 @@ def device_status_entries(m, now=None):
 def status_panel_key(entries):
     """Chave para saber se o painel precisa ser redesenhado."""
     return tuple((e.get("name"), e.get("display"), e.get("kind"), e.get("pct"),
-                  e.get("charging"), e.get("stale"), e.get("low"), e.get("eta"),
-                  e.get("eta_text"), e.get("last_read")) for e in entries)
+                  e.get("charging"), e.get("stale"), e.get("low"), e.get("approx"),
+                  e.get("eta"), e.get("eta_text"), e.get("last_read")) for e in entries)
+
+
+def status_panel_notes(entries):
+    """Legenda do painel: ≈, sem resposta recente, oculto ≠ desconectado e atalhos."""
+    entries = list(entries or [])
+    notes = []
+    if any(e.get("approx") for e in entries):
+        notes.append(APPROX_HINT)
+    if any(e.get("stale") for e in entries):
+        notes.append(STALE_HINT)
+    notes.append(HIDDEN_HINT)
+    notes.append("Botão direito no widget: menu completo. F1 abre a ajuda.")
+    return "\n".join(notes)
 
 
 _STATUS_LOCK = threading.Lock()
@@ -658,6 +1306,10 @@ def open_status_panel(m, n_monitors=0):
 
             footer = tk.Frame(root, bg=pal["bg"])
             footer.pack(fill="x", padx=px(14), pady=(px(6), px(12)))
+            notes_lbl = tk.Label(footer, text=status_panel_notes([]), bg=pal["bg"],
+                                 fg=pal["muted"], font=font(8), anchor="w", justify="left",
+                                 wraplength=px(412))
+            notes_lbl.pack(fill="x", pady=(0, px(6)))
 
             def close():
                 state["closed"] = True
@@ -686,6 +1338,7 @@ def open_status_panel(m, n_monitors=0):
                     child.destroy()
                 if entries is None:
                     entries = device_status_entries(m)
+                notes_lbl.configure(text=status_panel_notes(entries))
                 if not entries:
                     card = tk.Frame(content, bg=pal["card"], highlightbackground=pal["border"],
                                     highlightthickness=1)
@@ -694,7 +1347,9 @@ def open_status_panel(m, n_monitors=0):
                              fg=pal["text"], font=font(10, "bold"), anchor="w").pack(
                         fill="x", padx=px(14), pady=(px(12), px(2)))
                     tk.Label(card, text="Use o botão direito no widget (menu completo) ou abra "
-                                        "as Configurações para mostrar aparelhos ocultos.",
+                                        "as Configurações para mostrar aparelhos ocultos. "
+                                        "Oculto ≠ desconectado: aparelhos ocultos continuam "
+                                        "sendo lidos.",
                              bg=pal["card"], fg=pal["muted"], font=font(8), anchor="w",
                              justify="left", wraplength=px(390)).pack(
                         fill="x", padx=px(14), pady=(0, px(12)))
@@ -730,7 +1385,8 @@ def open_status_panel(m, n_monitors=0):
                     tk.Label(left, text=e["eta_text"], bg=pal["card"],
                              fg=pal["muted"] if not e["charging"] else pal["accent"],
                              font=font(8), anchor="w").pack(anchor="w", pady=(px(2), 0))
-                    pct_text = "--" if e["pct"] is None else f"{e['pct']}%"
+                    pct_text = ("--" if e["pct"] is None
+                                else f"{APPROX_MARK if e.get('approx') else ''}{e['pct']}%")
                     if e["charging"]:
                         pct_text += " ⚡"
                     tk.Label(top, text=pct_text, bg=pal["card"],
@@ -794,9 +1450,6 @@ def open_status_panel(m, n_monitors=0):
                 except Exception:
                     pass
 
-            tk.Label(footer, text="Botão direito no widget: menu completo.",
-                     bg=pal["bg"], fg=pal["muted"], font=font(8), anchor="w").pack(
-                fill="x", pady=(0, px(6)))
             bar = tk.Frame(footer, bg=pal["bg"])
             bar.pack(fill="x")
             mkbtn(bar, "Configurações...", open_settings, primary=True).pack(side="left")
@@ -805,6 +1458,7 @@ def open_status_panel(m, n_monitors=0):
             root.protocol("WM_DELETE_WINDOW", close)
             root.bind("<Escape>", lambda e: close())
             root.bind("<F5>", lambda e: m.refresh.set())
+            root.bind("<F1>", lambda e: open_help(m))
             refresh_now()
             root.after(1000, poll)
             root.mainloop()
@@ -2232,6 +2886,8 @@ class SettingsWindow:
         self._hk_status_lbl = None
         self._sobre_msg = None
         self._update_msg = None
+        self._copy_sha_btn = None
+        self._last_update_info = None
         self._update_running = False
         self._compat_running = False
         self._nav_items = {}
@@ -2395,6 +3051,13 @@ class SettingsWindow:
                               padx=px(22), pady=px(7), cursor="hand2", highlightthickness=1,
                               highlightbackground=p["accent"], highlightcolor=p["text"])
         close_btn.pack(side="right")
+        help_btn = tk.Button(foot, text="Ajuda / Manual... (F1)", command=open_help,
+                             font=self.font(9), bg=p["btn"], fg=p["text"],
+                             activebackground=p["hover"], activeforeground=p["text"],
+                             bd=0, relief="flat", padx=px(14), pady=px(7), cursor="hand2",
+                             highlightthickness=1, highlightbackground=p["border"],
+                             highlightcolor=p["accent"])
+        help_btn.pack(side="right", padx=(0, px(8)))
         close_btn.bind("<Enter>", lambda e: close_btn.configure(bg=p["accent_hover"],
                                                                 activebackground=p["accent_hover"]))
         close_btn.bind("<Leave>", lambda e: close_btn.configure(bg=p["accent"],
@@ -2402,6 +3065,7 @@ class SettingsWindow:
 
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", lambda e: self.close())
+        root.bind("<F1>", lambda e: open_help())
         root.bind_all("<MouseWheel>", self._on_wheel)
         try:
             root.attributes("-topmost", True)
@@ -2455,6 +3119,8 @@ class SettingsWindow:
         self._hk_status_lbl = None
         self._sobre_msg = None
         self._update_msg = None
+        self._copy_sha_btn = None
+        self._last_update_info = None
         self._paint_nav()
         title, sub = SETTINGS_PAGE_INFO[key]
         self.title_lbl.configure(text=title)
@@ -2487,6 +3153,8 @@ class SettingsWindow:
         self._hk_status_lbl = None
         self._sobre_msg = None
         self._update_msg = None
+        self._copy_sha_btn = None
+        self._last_update_info = None
         self._nav_items.clear()
         self._hk_rows.clear()
         self._imgs.clear()
@@ -2809,6 +3477,9 @@ class SettingsWindow:
         self._button(body, "Meu aparelho não aparece...",
                      lambda: open_troubleshoot_assistant(), primary=True).pack(anchor="w")
 
+        _, legend = self._card(wrap, "Como ler esta página",
+                               "\n".join((APPROX_HINT, STALE_HINT, HIDDEN_HINT)))
+
         try:
             names = list(self.m.config_device_names())
         except Exception:
@@ -2845,21 +3516,9 @@ class SettingsWindow:
             except Exception:
                 kind = device_kind(name)
             info = [f"Tipo: {KIND_LABELS.get(kind, kind)}"]
-            if name in cfg.data.get("names", {}):
-                info.append(f"Nome original: {name}")
-            if hidden:
-                info.append("Oculto do widget")
-            if r is not None:
-                try:
-                    when = time.strftime("%H:%M", time.localtime(r.seen))
-                except Exception:
-                    when = "?"
-                pct_txt = "--" if r.pct is None else f"{r.pct}%"
-                if r.charging:
-                    pct_txt += " ⚡"
-                info.append(f"Última leitura: {pct_txt} às {when}")
-            else:
-                info.append("Sem leitura recente")
+            info += device_settings_info(
+                name, r, hidden=hidden, approx=name in APPROX_NAMES,
+                original=name in cfg.data.get("names", {}))
 
             tk.Label(body, text=cfg.display_name(name), bg=p["card"], fg=p["text"],
                      font=self.font(11, "bold"), anchor="w").pack(fill="x")
@@ -3553,7 +4212,19 @@ class SettingsWindow:
                              "e o SHA-256 dos arquivos. A consulta é feita somente quando você "
                              "clica; nada é verificado em segundo plano nem enviado pelo "
                              "Logi Bateria.")
-        self._button(body, "Verificar atualizações...", self._run_update_check).pack(anchor="w")
+        upd_row = tk.Frame(body, bg=p["card"])
+        upd_row.pack(fill="x")
+        self._button(upd_row, "Verificar atualizações...", self._run_update_check).pack(
+            side="left")
+        self._copy_sha_btn = self._button(upd_row, "Copiar SHA-256", self._copy_update_sha)
+        self._copy_sha_btn.configure(state="disabled", disabledforeground=p["muted"],
+                                     cursor="arrow")
+        self._copy_sha_btn.pack(side="left", padx=(px(8), 0))
+        link = tk.Label(body, text="Abrir página da release no GitHub", bg=p["card"],
+                        fg=p["accent"], font=self.font(9, "underline"), cursor="hand2",
+                        anchor="w")
+        link.pack(anchor="w", pady=(px(8), 0))
+        link.bind("<Button-1>", lambda e: open_url(self._release_link()))
         self._update_msg = tk.Label(body, text="", bg=p["card"], fg=p["muted"],
                                     font=self.font(8), anchor="w", justify="left",
                                     wraplength=px(480))
@@ -3566,6 +4237,16 @@ class SettingsWindow:
                 pass
 
         body.bind("<Configure>", _wrap_update)
+
+    def _release_link(self):
+        return release_page_url(self._last_update_info)
+
+    def _copy_update_sha(self):
+        text = update_sha256_text(self._last_update_info)
+        if not text:
+            return
+        if copy_to_clipboard(self.root, text):
+            self.flash("SHA-256 copiado ✓")
 
     def _run_compat(self):
         if self._compat_running:
@@ -3620,11 +4301,18 @@ class SettingsWindow:
             self._update_running = False
             if self._update_msg is None:
                 return
+            self._last_update_info = info
             ok = bool(info.get("ok"))
             color = self.pal["ok"] if ok and info.get("newer") else (
                 self.pal["muted"] if ok else self.pal["danger"])
             try:
                 self._update_msg.configure(text=format_update_message(info), fg=color)
+                if self._copy_sha_btn is not None:
+                    has_sha = bool(update_sha256_text(info))
+                    self._copy_sha_btn.configure(
+                        state="normal" if has_sha else "disabled",
+                        disabledforeground=self.pal["muted"],
+                        cursor="hand2" if has_sha else "arrow")
             except Exception:
                 pass
 
@@ -3899,11 +4587,11 @@ def open_troubleshoot_assistant(m=None):
                 return (family, size, weight) if weight != "normal" else (family, size)
 
             steps = compat_assistant_steps()
-            state = {"i": 0, "busy": False, "result": None}
+            state = {"i": 0, "busy": False, "result": None, "copy": None}
 
             root.title("Meu aparelho não aparece")
             root.configure(bg=pal["bg"])
-            w, h = px(580), px(440)
+            w, h = px(640), px(440)
             sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
             root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
             root.minsize(px(480), px(360))
@@ -4029,8 +4717,56 @@ def open_troubleshoot_assistant(m=None):
 
                 root.after(150, poll)
 
+            def copy_report():
+                if state["busy"]:
+                    return
+                state["copy"] = None
+                status_lbl.configure(text="Preparando o relatório para copiar...",
+                                     fg=pal["muted"])
+
+                def work_copy():
+                    state["copy"] = assistant_report_text()
+
+                threading.Thread(target=work_copy, daemon=True,
+                                 name="copiar-relatorio").start()
+
+                def poll_copy():
+                    text = state["copy"]
+                    if text is None:
+                        try:
+                            root.after(120, poll_copy)
+                        except Exception:
+                            pass
+                        return
+                    if text and copy_to_clipboard(root, text):
+                        status_lbl.configure(
+                            text="Relatório copiado (MACs e seriais mascarados).",
+                            fg=pal["ok"])
+                    else:
+                        status_lbl.configure(
+                            text="Não foi possível copiar o relatório agora.",
+                            fg=pal["danger"])
+
+                root.after(120, poll_copy)
+
+            def open_issue():
+                url = build_issue_url(APP_VERSION)
+                if open_url(url):
+                    status_lbl.configure(
+                        text="Issue aberta no navegador com versão e sistema preenchidos; "
+                             "revise e envie você mesmo — nada é enviado automaticamente.",
+                        fg=pal["muted"])
+                else:
+                    status_lbl.configure(
+                        text=f"Não foi possível abrir o navegador. Link: {ISSUES_URL}",
+                        fg=pal["danger"])
+
             close_btn = make_btn(bar, "Fechar", close)
             close_btn.pack(side="left")
+            copy_btn = make_btn(bar, "Copiar relatório", copy_report)
+            copy_btn.pack(side="left", padx=(px(8), 0))
+            issue_btn = make_btn(bar, "Abrir issue no GitHub", open_issue)
+            issue_btn.pack(side="left", padx=(px(8), 0))
             next_btn = make_btn(bar, "Avançar", advance, primary=True)
             next_btn.pack(side="right")
             back_btn = make_btn(bar, "Voltar", back)
@@ -4038,6 +4774,7 @@ def open_troubleshoot_assistant(m=None):
 
             root.protocol("WM_DELETE_WINDOW", close)
             root.bind("<Escape>", lambda e: close())
+            root.bind("<F1>", lambda e: open_help())
             root.bind("<Return>", lambda e: (
                 generate() if state["i"] == len(steps) - 1 else advance()))
             render()
@@ -4294,6 +5031,7 @@ def build_menu_model(m, quit_cb, appearance=False, n_monitors=0):
         ("item", "Verificar compatibilidade...",
          lambda: threading.Thread(target=open_compat_report, daemon=True).start(), None),
         ("item", "Verificar atualizações...", lambda: check_updates_async(), None),
+        ("item", "Ajuda / Manual...", open_help, None),
         ("item", "Sair", quit_cb, None),
     ]
     return model

@@ -156,6 +156,10 @@ def main():
     monitor = Monitor()
     monitor.hotkeys = HotkeyManager({})
     restart_hotkeys(monitor)
+    try:
+        maybe_show_startup_notice(monitor.config)
+    except Exception as e:
+        log_error("boas-vindas/novidades falhou:", e)
 
     def alert_toast(title, message, pct):
         toast(title, message, pct, notify_mode_of(monitor.config))
