@@ -15,6 +15,7 @@ from logi_mice import *
 from logi_hidstd import *
 from logi_extra import *
 from logi_gamesir import *
+from logi_brands import *
 
 
 # --------------------------------------------------------------------------
@@ -29,7 +30,9 @@ BRANDS = {0x046D: "Logitech", 0x2DC8: "8BitDo", 0x1532: "Razer", 0x1B1C: "Corsai
           0x25A7: "Compx (Fantech/Redragon...)", 0x3710: "VXE", 0x046A: "CHERRY",
           0x1115: "ATK", 0x11E4: "ATK", 0x128E: "ATK",
           0x040B: "Weltrend (Havit Fuxi-H3, Redragon, Rexus...)",
-          0x3206: "Havit", 0x373B: "Havit/ATK", 0x3537: "GameSir"}
+          0x3206: "Havit", 0x373B: "Havit/ATK", 0x3537: "GameSir",
+          0x0DB0: "MSI", 0x04A5: "ZOWIE", 0x3434: "Keychron",
+          0x361D: "Finalmouse", 0x395A: "Scyrox"}
 
 
 def compat_report():
@@ -120,11 +123,16 @@ def compat_report():
     add("  não é consultado; pareie por Bluetooth LE ou use o receptor USB/cabo.")
     add("  Nenhum perfil, luz, firmware ou pareamento é alterado.")
 
-    add("\n== 10) Bateria por campo HID padrão (qualquer marca; somente leitura)")
+    add("\n== 10) Marcas adicionais: Glorious, ASUS/ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox")
+    add("  (implementados sem hardware de teste; somente leitura; podem precisar de ajuste)")
+    for line in safe(brands_diagnose) or []:
+        add(line)
+
+    add("\n== 11) Bateria por campo HID padrão (qualquer marca; somente leitura)")
     for line in safe(hid_battery_diagnose) or []:
         add(line)
 
-    add("\n== 11) Outros dispositivos USB conectados, de marcas conhecidas")
+    add("\n== 12) Outros dispositivos USB conectados, de marcas conhecidas")
     others = {}
     try:
         for i in hid.enumerate():
@@ -144,12 +152,14 @@ def compat_report():
             add(f"  {brand}: {name} (VID {vid:04x} PID {pid:04x}) - protocolo próprio; veja a seção 7")
         elif vid == GAMESIR_VID:
             add(f"  {brand}: {name} (VID {vid:04x} PID {pid:04x}) - controle GameSir; veja a seção 9")
+        elif vid in BRANDS_OWNED:
+            add(f"  {brand}: {name} (VID {vid:04x} PID {pid:04x}) - protocolo próprio; veja a seção 10")
         else:
             add(f"  [--] {brand}: {name} (VID {vid:04x} PID {pid:04x}) - protocolo próprio, sem leitura")
     if not others:
         add("  nenhum")
 
-    add("\n== 12) Receptores de outras marcas (para pedir suporte a um modelo novo)")
+    add("\n== 13) Receptores de outras marcas (para pedir suporte a um modelo novo)")
     for line in safe(unknown_receivers_diagnose) or []:
         add(line)
 
@@ -164,6 +174,7 @@ def diagnostic_report():
     """Diagnóstico estruturado (JSON): aparelhos, fontes, tempos, protocolo e identidade mascarada."""
     sources = (("Logitech", scan), ("HyperX", scan_hyperx), ("8BitDo", scan_8bitdo),
                ("Extras", scan_extra), ("GameSir", scan_gamesir),
+               ("Outras marcas", scan_brands),
                ("Compx", scan_compx), ("Darmoshark", scan_darmoshark),
                ("Centurion", scan_centurion), ("Bluetooth", scan_bluetooth),
                ("Controles", scan_xinput), ("HID padrão", scan_hid_battery))

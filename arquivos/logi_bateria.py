@@ -16,6 +16,8 @@ Fontes de bateria:
   (implementado sem hardware de teste; somente leitura).
 - Controles GameSir (VID 3537): SAPJoy, FF7A (Nova, Nova Vision, T3XS, Cyclone 3, N3S),
   FFF0 (Cyclone 2, G7 Pro/8K) e Bluetooth LE (Cyclone Pro e G8+ pareado).
+- Marcas adicionais (somente leitura): Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron,
+  Finalmouse (UltralightX/Starlight X) e Scyrox V12M.
 
 Exibição: widget ao lado da área de notificação (ícone + %), ou um ícone na
 bandeja (--tray, ou automático se a barra não for encontrada).
@@ -46,6 +48,7 @@ Código dividido em módulos (v2.7):
     logi_hidstd.py  campo de bateria HID padrão
     logi_extra.py   JBL, Sony, Nintendo, Razer, Corsair e SteelSeries
     logi_gamesir.py controles GameSir (USB, 2.4 GHz e Bluetooth LE)
+    logi_brands.py  Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox
     logi_compat.py  relatório de compatibilidade
     logi_ui.py      configuração, monitor, widget, bandeja e menus
 """
@@ -79,6 +82,8 @@ import logi_extra
 from logi_extra import *  # noqa: F401,F403
 import logi_gamesir
 from logi_gamesir import *  # noqa: F401,F403
+import logi_brands
+from logi_brands import *  # noqa: F401,F403
 import logi_compat
 from logi_compat import *  # noqa: F401,F403
 import logi_ui
@@ -128,6 +133,7 @@ def main():
                               ("8BitDo (D-input passivo e receptores Ultimate 2 / 3C+)", scan_8bitdo),
                               ("JBL, Sony, Nintendo, Razer, Corsair e SteelSeries", scan_extra),
                               ("Controles GameSir (SAPJoy, FF7A, FFF0 e Bluetooth LE)", scan_gamesir),
+                              ("Outras marcas: Glorious, ASUS/ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox", scan_brands),
                               ("Mouses em receptor Compx (ATK, VXE, Lamzu...)", scan_compx),
                               ("Mouses Darmoshark (M3, M3S, N3)", scan_darmoshark),
                               ("Headsets Logitech G (Centurion)", scan_centurion),

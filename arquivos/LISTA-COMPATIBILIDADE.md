@@ -1,6 +1,8 @@
 # Lista de compatibilidade do Logi Bateria
 
-Atualizada a cada etapa (versão do programa: 2.18).
+Atualizada a cada etapa (versão do programa: 2.19).
+
+> **Nota da 2.19:** novos leitores **somente leitura** para **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox V12M**, **implementados sem hardware de teste** (fatos de protocolo de HaloBattery / Wireless-Device-Battery-Monitor, G-Helper, BatteryTray, OpenMouse e BatteryHub; validados com testes simulados): mouses Glorious, mouses/teclados/headsets ASUS, mouses e teclados MSI, ZOWIE EC-CW/DW/U2, mouses e teclados Keychron, Finalmouse UltralightX/Starlight X e Scyrox V12M. O relatório de **Verificar compatibilidade...** agora tem **13 seções**: a **seção 10** é a das marcas adicionais; HID padrão foi para a 11, outros USB conhecidos para a 12 e receptores de marcas desconhecidas para a 13. Nenhum perfil, luz, firmware ou pareamento é alterado.
 
 > **Nota da 2.18:** nova leitura para **controles GameSir (VID 3537)** por USB, receptor 2.4 GHz e Bluetooth LE pareado, **somente leitura** e **implementada sem hardware de teste** (protocolos de projetos abertos e fontes públicas, validados com testes simulados): SAPJoy (Tarantula Pro, NovaPro/Super Nova, T4NPro), FF7A (Nova, Nova Vision, T3XS, Cyclone 3, N3S), FFF0 (Cyclone 2, G7 Pro, G7 Pro 8K) e BLE 8650/865F (Cyclone Pro e G8+ pareado). O relatório de **Verificar compatibilidade...** agora tem **12 seções**: a **seção 9** é a dos controles GameSir; HID padrão foi para a 10, outros USB conhecidos para a 11 e receptores de marcas desconhecidas para a 12. O G8+ sem pareamento BLE não é consultado (use cabo ou receptor USB).
 
@@ -96,7 +98,7 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | ✅ | **X3 e X11** (receptor 2.4 GHz Beken) | **Testados e funcionando.** Escuta passiva. **Etapa 2.5:** estados 1 = descarregando, 2 = carga completa (100%, sem animação), 3 = carregando (animação azul); durante a carga usa o % novo quando vem na mensagem e, se não vier, o último conhecido. |
 | 🟡 | R1 e X6 (receptor 2.4 GHz Beken) | Mesmo caminho do X3 e X11; sem teste em aparelho real. **Etapa 2.5:** o X6 (modelo 0x10) envia o % em décimos (0x0A = 100%) e é convertido; relatórios de ACK (0x50) são ignorados. |
 | 🟡 | Mouses de receptores Compx: R11 Ultra, ATK, VXE, Lamzu, Fantech, Redragon | Consulta de 17 bytes; **etapa 2.5:** byte 7 = no cabo/carregando (anima), aceita feature report 0x08 como alternativa e layouts antigos (sem report ID), e mais IDs de receptores (373B, 3710, 1B1C, 046A, 1115, 11E4, 128E, 25A7). |
-| ❓ | Warvank X8 | Aguardando o relatório (seção 11) e o teste pelo Bluetooth. |
+| ❓ | Warvank X8 | Aguardando o relatório (seção 13) e o teste pelo Bluetooth. |
 
 ## Darmoshark
 
@@ -160,6 +162,22 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | 🟡 | **Rival 3 Wireless** (1830), **Rival 3 Wireless Gen 2** (1872) e **Rival 650 Wireless** (1726/172B) | Pedido `00 AA 01`; resposta com `r[m]==0xAA`, nível em `r[m+1]` (≤100), carga em `r[m+3]!=0` (Gen 2 não tem flag de carga) e layout alternativo `[nível, ?, carga]`. |
 | 🟡 | **Apex Pro TKL Wireless** (1630/1632) | Escuta passiva na coleção `FFC1`: report `12 VV` (nível em 5 passos + bit 0x80 de carga). |
 
+## Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox (etapa 2.19)
+
+**Todos os modelos desta seção são somente leitura** — o programa só envia as consultas de leitura de nível/carga documentadas para cada família; nenhum perfil, luz, firmware ou pareamento é alterado. **Nenhum foi testado em aparelho real por nós:** os fatos de protocolo vêm de projetos abertos e fontes públicas (HaloBattery / Wireless-Device-Battery-Monitor, G-Helper, BatteryTray, OpenMouse e BatteryHub). A **seção 10** do relatório mostra as tentativas de cada leitor.
+
+| Status | Aparelho | Observação |
+|---|---|---|
+| 🟡 | **Glorious** — Model O/O-/D/D- Wireless, Model O 2 Wireless, Model D 2 PRO (e 4K/8KHz), Model O PRO Wireless, Series One PRO Wireless, Series 2 PRO, Model O 2 PRO 4K/8KHz (258A) | Feature report 0 (65 bytes), pedido `00 00 00 02 02 00 83` + zeros; resposta `00 A1 … 83 …`, nível no byte 8 (`0..100`) e carga no byte 7 (`!= 0`). Só coleções de fabricante; o cabo conhecido do modelo marca carregando e o último nível é mantido por até 5 min sem resposta. |
+| 🟡 | **ASUS — mouses** (ROG Gladius III/III Wireless/Eva 2, Chakram/Chakram X, Harpe Ace Aim Lab/Mini/Extreme, Harpe II Ace/Extreme, Keris Wireless/Wireless Aimpoint/Eva/II Ace/II Origin/KJP, Pugio II, Spatha X, Strix Impact II/III Wireless, Strix Carry, TUF Gaming M4/Mini Miku, TX, ASUS MD200 e ProArt MD301) | Pedido `00 12 07` (eco `12 07`; nível em `offset+4`, escala 1 ou 25 nos modelos antigos; carga em `offset+9 != 0`; exceções de interface por modelo e Strix Carry com nível em `offset+6`). Receptores **OMNI** (`1ACE`) e **SpeedNova** (`1AD0`) consultam os pareados (`01 A0`) e o mouse pela interface `FF01`; resposta `FF AA` é repetida uma vez como despertar. |
+| 🟡 | **ASUS — teclados** (ROG Azoth, Azoth Extreme/SE/X, Strix Scope II 96/RX, Strix Scope RX TKL, Falchion/Falchion RX Low Profile, Strix Morph 96, Azoth 96 HE) | Teclados diretos: `00 12 01` (nível no byte 5; Falchion no 10; carga em `offset+8 == 1`). Receptores OMNI/SpeedNova: `02 12 01` e byte de bateria próprio do modelo (6 ou 11). |
+| 🟡 | **ASUS — headsets** (ROG Pelta, ROG Delta II/Phantom Blade Zero, TUF Gaming H3 Wireless, ROG Strix Go 2.4) | Pelta/Delta II na coleção `FF00`: `CC 12 07` (nível), `CC 12 08` (carga) e `CC 12 09` (nível alternativo do Delta II). TUF H3 e Strix Go 2.4 por feature report `0xFF`, tensão em mV convertida para % (TUF H3 em passos de 25%, com ≈). |
+| 🟡 | **MSI** — VERSA 300 ELITE WIRELESS (`9E22`), Clutch GM31 Lightweight Wireless (`0D3B`/`0D3C`), Clutch GM41 Lightweight Wireless (`0D4B`/`0D4C`), VERSA PRO WIRELESS (`1FC6`) e STRIKE PRO WIRELESS (`1620`) | Consulta `00 00 0F 20`: resposta `0F 20`, nível no byte 14 (`& 0x7F`, até 100) e carga no bit `0x80`. GM41: escuta passiva `A0 .. 07` com conversão para %. VERSA/STRIKE PRO: `00 00 0D B0 … 05` (nível no byte 9; estado no byte 10: 1 carga, 2 bateria), com cache de 5 min sem resposta. |
+| 🟡 | **ZOWIE** — EC-CW (`8005` cabo/`8006` receptor), DW (`800A`) e U2 (`8008`) | EC-CW: `00 A5 03`, tensão em mV nos bytes 0–1 (0 = fora do receptor), nível no byte 3 ou pela curva 4200–3500 mV → 100–0%, carga pelo cabo. DW/U2: `08 B4 15` em `FF03`, resposta `09 .. C8` em `FF04`, tensão `((b1<<8)|b2)*10` mV, nível pela curva e carga inferida pela tendência de tensão (por PID). |
+| 🟡 | **Keychron** — mouses M1/M2/M3/M4/M6/M7 8K, M3 Mini/M2 Mini 8K, M6, M5, M3/M3 mini/M2/M2 mini/M1/M6/M7 legados, Nape Pro, Link-KM, Ultra-Link 8K, Link 4K, G3 Air, LM7 Air; teclados K5 Max (`0A50`) e Q6 Ultra 8K (`1260`); receptores TurboLink 8K, Receiver, CANDYSIGN Link e receptores 8K Nordic | Família principal `B3 06` / resposta `B4 06` (nível no byte 20 `& 0x7F`, carga no bit `0x80`), com fallback de feature para output report. Link 4K (`D038`): `01`/`41` com checksum; Nordic 8K (`D05B`/`D078`): `01`/`41`; legado 1K (`D030`/`D031`): `51 06`; teclados: comandos crus `A4`/`A7 31` (diretos ou atrás dos slots `B2` do receptor). Teclados são deduplicados por PID. |
+| 🟡 | **Finalmouse** — UltralightX (dongle `361D:0100`) e Starlight X (`361D:0300`/`0301`) | UltralightX: quadros `04 len 80|cmd count payload` nos comandos 36 (link), 38 (nível), 5 (tensão) e 37 (carga). Starlight X: `GET` `01 02 80|cmd 00` (57/96) e leitura da rajada de status no report de entrada `02` (comandos 38, 5, 37 e 36). Tensão convertida pela curva 3,0–4,38 V; sem resposta, mantém o último nível por até 5 min. |
+| 🟡 | **Scyrox V12M** (`395A:0006`) | Mouse na coleção `FF00:0002`: pedido de perfil de 64 bytes `08 01 … 09`; resposta (com ou sem report ID 0), nível no byte 20 (até 100) após validação do quadro. Sem perfil ativo, mantém o último nível por até 30 min. Sem estado de carga. |
+
 ## GameSir (etapa 2.18)
 
 **Todos os modelos desta seção são somente leitura** — o programa só pergunta o nível/estado de bateria (e, no BLE pareado, ativa a notificação e depois a desliga); nenhum perfil, luz, firmware ou pareamento é alterado. As coleções XInput/IG do controle nunca são abertas. **Nenhum foi testado em aparelho real por nós:** os protocolos vêm de projetos abertos e fontes públicas (Wireless-Device-Battery-Monitor/BatteryHub, open-battery, GamesirBatteryTray, NovaBatteryReader, cyclone2-linux). A **seção 9** do relatório mostra as tentativas de cada leitor.
@@ -194,7 +212,7 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 |---|---|---|
 | 🟡 | **Qualquer dispositivo HID com o campo padrão de bateria** (etapa 2.6) | Lê o *Battery Level* padrão do HID (uso 0x06:0x20 ou 0x85:0x65) por **feature report ou input report**, só leitura. A carga vem dos usos padrão (0x44/0x45/0x46/0xD0). A escala usa mínimo/máximo lógicos do descritor (com exceção para Apple 0x05AC, 0–255). Um ícone por VID/PID; aparelhos que já têm leitor próprio não são consultados de novo. Recebe o nome do produto. O receptor MAONO PD200W (352F:040E) é ignorado porque o campo padrão dele é enganoso. |
 | 🟡 | **Aparelhos BLE conectados com Battery Service (GATT)** | Veja "Bluetooth e QCY". |
-| ⬜ | Aparelhos que só expõem a bateria por coleção vendor sem protocolo conhecido | Aguardando o relatório (seção 11). |
+| ⬜ | Aparelhos que só expõem a bateria por coleção vendor sem protocolo conhecido | Aguardando o relatório (seção 13). |
 | ❌ | Samsung Galaxy Buds (Buds3 Pro) | Protocolo proprietário, fora do que o Windows informa. |
 
 ## Havit
@@ -213,7 +231,8 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 | 🟡 | Razer (headsets e Barracuda da seção 2.9) | Modelos suportados na seção **Razer** acima; **implementado, não verificado**. Mouses e outros modelos continuam sem suporte. |
 | 🟡 | SteelSeries (Arctis e mouses da seção 2.9) | Modelos suportados na seção **SteelSeries** acima; **implementado, não verificado**. Outros modelos continuam sem suporte. |
 | 🟡 | Corsair (mouses e K57 da seção 2.9) | Modelos suportados na seção **Corsair** acima; **implementado, não verificado**. Headsets (Virtuoso, HS80...) continuam sem suporte. |
-| ⬜ | Glorious, Pulsar e outros mouses | |
+| 🟡 | Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox | **Novo na 2.19:** modelos e protocolos na seção **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox** acima; **implementado, não verificado**. Modelos fora da lista continuam sem suporte. |
+| ⬜ | Pulsar, VGN, Ajazz, Redragon, Aula, MCHOSE e outros mouses/teclados | Sem suporte ainda; aguardando relatório de compatibilidade. |
 
 ---
 
@@ -223,4 +242,4 @@ Os endereços Bluetooth aparecem mascarados no relatório (só os dois últimos 
 2. Menu → **Verificar compatibilidade...** e mande o arquivo gerado.
 3. O aparelho muda de 🟡 para ✅ quando a leitura aparece no widget e confere com o valor real da bateria.
 
-O relatório tem 12 seções: 1) Logitech, 2) headset G325, 3) HyperX (interfaces e trocas), 4) 8BitDo (interfaces, relatórios vistos e respostas dos receptores), 5) mouses de receptor 2.4 GHz, 6) Bluetooth/BLE e QCY, 7) aparelhos adicionais — JBL, Sony, Nintendo, Razer, Corsair e SteelSeries (tentativas e respostas), 8) controles (WGI + XInput), 9) controles GameSir (USB, receptor 2.4 GHz e Bluetooth LE), 10) bateria por campo HID padrão, 11) outros dispositivos USB de marcas conhecidas e 12) receptores de outras marcas.
+O relatório tem 13 seções: 1) Logitech, 2) headset G325, 3) HyperX (interfaces e trocas), 4) 8BitDo (interfaces, relatórios vistos e respostas dos receptores), 5) mouses de receptor 2.4 GHz, 6) Bluetooth/BLE e QCY, 7) aparelhos adicionais — JBL, Sony, Nintendo, Razer, Corsair e SteelSeries (tentativas e respostas), 8) controles (WGI + XInput), 9) controles GameSir (USB, receptor 2.4 GHz e Bluetooth LE), 10) marcas adicionais — Glorious, ASUS/ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox, 11) bateria por campo HID padrão, 12) outros dispositivos USB de marcas conhecidas e 13) receptores de outras marcas.

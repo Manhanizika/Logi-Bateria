@@ -34,6 +34,7 @@ from logi_mice import *
 from logi_hidstd import *
 from logi_extra import *
 from logi_gamesir import *
+from logi_brands import *
 from logi_compat import *
 
 
@@ -675,6 +676,16 @@ def open_changelog():
 
 
 RELEASE_NOTES = {
+    "2.19": (
+        "Novas marcas com leitura própria, somente leitura: Glorious, ASUS ROG/TUF, "
+        "MSI, ZOWIE, Keychron, Finalmouse (UltralightX e Starlight X) e Scyrox V12M.\n\n"
+        "A nova fonte “Outras marcas” aparece no Monitor e no --once. O relatório de "
+        "compatibilidade ganhou a seção 10 (Marcas adicionais); HID padrão foi para a "
+        "seção 11, outros dispositivos USB para a 12 e receptores de outras marcas "
+        "para a 13 (agora 13 seções).\n\n"
+        "Implementado a partir de protocolos públicos e validado com simulações, sem "
+        "hardware real de teste. Nenhum perfil, firmware ou pareamento é alterado."
+    ),
     "2.18": (
         "Controles GameSir (VID 3537): nova leitura própria, somente leitura, por USB, "
         "receptor 2.4 GHz e Bluetooth LE pareado.\n\n"
@@ -792,6 +803,10 @@ HELP_SECTIONS = (
      "Controles GameSir (VID 3537) são lidos por USB, receptor 2.4 GHz e Bluetooth LE "
      "pareado, só para a bateria. O G8+ sem pareamento BLE não é consultado (use cabo ou "
      "receptor). O relatório de compatibilidade mostra as tentativas na seção 9."),
+    ("Outras marcas",
+     "Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox têm leitura "
+     "própria, somente leitura, na fonte “Outras marcas”. O relatório de "
+     "compatibilidade mostra as tentativas na seção 10."),
     ("Oculto ≠ desconectado",
      "Ocultar do widget (no painel, no menu ou em Configurações → Dispositivos) só esconde "
      "o cartão do widget; o aparelho continua sendo lido e pode voltar a aparecer a "
@@ -1563,6 +1578,7 @@ def alert_blocked(cfg, kind, now=None):
 
 SOURCES = (("Logitech", scan), ("HyperX", scan_hyperx), ("8BitDo", scan_8bitdo),
            ("Extras", scan_extra), ("GameSir", scan_gamesir),
+           ("Outras marcas", scan_brands),
            ("Compx", scan_compx), ("Darmoshark", scan_darmoshark),
            ("Centurion", scan_centurion), ("Bluetooth", scan_bluetooth),
            ("Controles", scan_xinput), ("HID padrão", scan_hid_battery))
@@ -1625,6 +1641,10 @@ def invalidate_all_caches():
         invalidate_gamesir_cache()
     except Exception as e:
         log_error("cache GameSir:", e)
+    try:
+        invalidate_brands_cache()
+    except Exception as e:
+        log_error("cache marcas adicionais:", e)
 
 
 class Monitor:
@@ -4485,6 +4505,12 @@ def _probe_source(name):
             invalidate_gamesir_cache()
             return scan_gamesir()
         return "GameSir", gs
+    if transport in BRAND_TRANSPORTS:
+        scanner = BRAND_SCANNERS.get(transport, scan_brands)
+        def brand():
+            invalidate_brands_cache()
+            return scanner()
+        return "Outras marcas", brand
     if transport == "compx":
         invalidate_caches()
         return "Compx", scan_compx

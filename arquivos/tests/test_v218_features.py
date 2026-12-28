@@ -590,8 +590,8 @@ class GameSirIntegracaoTest(unittest.TestCase):
 
         nomes_fontes = (
             "scan", "scan_hyperx", "scan_8bitdo", "scan_extra", "scan_gamesir",
-            "scan_compx", "scan_darmoshark", "scan_centurion", "scan_bluetooth",
-            "scan_xinput", "scan_hid_battery")
+            "scan_brands", "scan_compx", "scan_darmoshark", "scan_centurion",
+            "scan_bluetooth", "scan_xinput", "scan_hid_battery")
         with contextlib.ExitStack() as st:
             for name in nomes_fontes:
                 st.enter_context(mock.patch.object(compat, name, return_value={}))
@@ -599,14 +599,17 @@ class GameSirIntegracaoTest(unittest.TestCase):
         fontes = [s["name"] for s in rep["sources"]]
         self.assertEqual(len(fontes), len(nomes_fontes))
         self.assertIn("GameSir", fontes)
+        self.assertIn("Outras marcas", fontes)
         self.assertLess(fontes.index("Extras"), fontes.index("GameSir"))
-        self.assertLess(fontes.index("GameSir"), fontes.index("Compx"))
+        self.assertLess(fontes.index("GameSir"), fontes.index("Outras marcas"))
+        self.assertLess(fontes.index("Outras marcas"), fontes.index("Compx"))
 
         diag_vazios = (
             "hidpp10_diagnose", "centurion_diagnose", "hyperx_diagnose",
             "bitdo_diagnose", "attackshark_diagnose", "darmoshark_diagnose",
             "bluetooth_diagnose", "extra_diagnose", "wgi_diagnose",
-            "hid_battery_diagnose", "unknown_receivers_diagnose")
+            "brands_diagnose", "hid_battery_diagnose",
+            "unknown_receivers_diagnose")
         with contextlib.ExitStack() as st:
             for name in ("scan", "scan_xinput", "bluetooth_all"):
                 st.enter_context(mock.patch.object(compat, name, return_value={}))
@@ -620,8 +623,9 @@ class GameSirIntegracaoTest(unittest.TestCase):
             texto = compat.compat_report()
         self.assertIn("== 9) Controles GameSir", texto)
         self.assertIn("[OK] GameSir Nova: 72%", texto)
-        self.assertIn("== 10) Bateria por campo HID padrão", texto)
-        self.assertIn("== 12) Receptores de outras marcas", texto)
+        self.assertIn("== 10) Marcas adicionais", texto)
+        self.assertIn("== 11) Bateria por campo HID padrão", texto)
+        self.assertIn("== 13) Receptores de outras marcas", texto)
         self.assertIn("G8+ sem pareamento BLE", texto)
 
     def test_ui_pct_none(self):
@@ -664,7 +668,7 @@ class GameSirIntegracaoTest(unittest.TestCase):
         self.assertIn("GameSir Sem Nivel", ui.status_panel_key(status)[0][1])
 
     def test_versao_e_modulo(self):
-        self.assertEqual(core.APP_VERSION, "2.18")
+        self.assertEqual(core.APP_VERSION, "2.19")
         self.assertEqual(core.device_kind("GameSir Algo"), "gamepad")
         self.assertTrue(callable(gamesir.invalidate_gamesir_cache))
         self.assertTrue(callable(gamesir.gamesir_diagnose))

@@ -12,7 +12,7 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 ## Baixar e instalar
 
-1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.18.rar`).
+1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.19.rar`).
 2. Extraia o RAR. A pasta principal traz só `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\`.
 3. Dê duplo clique em **`instalar.bat`** — abre um assistente gráfico com escolha da pasta de instalação, atalho no Menu Iniciar, iniciar com o Windows e abrir ao concluir. Ele instala o Python 3.13 e as bibliotecas necessárias (precisa de internet na instalação; usa `winget`/`pip`) e preserva suas preferências com backup automático.
    - Sem interface: `instalar.bat --console` (modo console em 7 passos).
@@ -27,9 +27,10 @@ O manual completo está em [`arquivos/LEIA-ME.md`](arquivos/LEIA-ME.md). Histór
 
 - **Widget na barra de tarefas** com o ícone do tipo de aparelho (headset, mouse, teclado, controle) e a porcentagem; o **clique esquerdo** abre o painel de status e o **clique direito** abre o menu completo. Também funciona no modo bandeja (`--tray`) e relê a bateria sozinho quando um aparelho é conectado.
 - **Tempos estimados:** enquanto um aparelho carrega, o tooltip e o menu mostram quanto falta para 100% (ex.: `⚡ (carregando, ≈35 min restantes)`); usando bateria, mostram a autonomia estimada (ex.: `🔋 (≈4 h 30 min restantes)`), sempre com `≈` e só depois de histórico suficiente. O widget no modo completo mostra um sufixo curto (ex.: `≈35m` ou `≈4h30m`), que pode ser desligado em *Aparência → Mostrar tempo estimado no widget*. O modo compacto continua só com ícone e barra.
-- **Vários aparelhos:** Logitech (HID++ e HID padrão, incluindo mouses, teclados e headsets), HyperX, 8BitDo (D-input e dongles), GameSir, Bluetooth/BLE (incluindo QCY), controles Xbox e compatíveis (WGI/XInput), mouses Attack Shark, Darmoshark, Havit e genéricos.
+- **Vários aparelhos:** Logitech (HID++ e HID padrão, incluindo mouses, teclados e headsets), HyperX, 8BitDo (D-input e dongles), GameSir, Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse, Scyrox, Bluetooth/BLE (incluindo QCY), controles Xbox e compatíveis (WGI/XInput), mouses Attack Shark, Darmoshark, Havit e genéricos.
 - **JBL Quantum, Sony (DualSense/DualShock 4), Nintendo (Pro Controller/Joy-Con), Razer, Corsair e SteelSeries:** leitura própria, somente leitura — **implementado, não verificado em hardware real**; podem precisar de ajuste. Envie o relatório de **Verificar compatibilidade...** se algum modelo não aparecer.
 - **Controles GameSir (VID 3537):** leitura própria, somente leitura, por USB, receptor 2.4 GHz e Bluetooth LE pareado — **implementado, não verificado em hardware real**. Atende Tarantula Pro, NovaPro/Super Nova, T4NPro, Nova/Nova 2/Nova 2 Lite/Nova Lite 2, Nova Vision, T3XS, Cyclone 3, N3S, Cyclone 2, G7 Pro, G7 Pro 8K, Cyclone Pro e G8+ pareado. O G8+ sem pareamento BLE não é lido (use cabo ou receptor USB). Enquanto o controle só informa “carregando” sem percentual, o programa mantém o último valor conhecido; se nunca houve leitura, mostra `--`. Detalhes na seção GameSir de [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md) e no relatório (seção 9).
+- **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox:** leitura própria, somente leitura, na fonte **Outras marcas** — **implementado, não verificado em hardware real**. Atende mouses Glorious, mouses/teclados/headsets ASUS, mouses e teclados MSI, ZOWIE EC-CW/DW/U2, mouses e teclados Keychron, Finalmouse UltralightX/Starlight X e Scyrox V12M. Detalhes na seção "Outras marcas" de [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md) e no relatório (seção 10).
 - **Janela Configurações...** com navegação lateral (*Aparência*, *Dispositivos*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro automático e pré-visualização ao vivo do widget: modo compacto, tempo estimado no widget, animar carga, tamanho, ordenação (ícone, menor bateria, nome ou ordem manual), intervalo, cores, estilo das notificações, silenciar avisos, limite de aviso, horário silencioso, **Testar aviso** e, em *Dispositivos*, todas as ações por aparelho (renomear, mostrar/ocultar, ícone, testar leitura, mover para cima/baixo e limite individual) e o assistente **Meu aparelho não aparece...**. Os botões de silêncio temporário e o limite individual também ficam em *Avisos*.
 - **Avisos mais práticos:** no menu *Avisos* (e em *Configurações → Avisos*), **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)**, além do horário silencioso opcional (padrão 22:00–07:00) que pode manter o aviso de bateria baixa. Em *Dispositivos → Meu aparelho não aparece...*, um assistente de 4 passos gera o relatório de compatibilidade para enviar na issue do projeto.
 - **Primeira execução e novidades:** a primeira abertura mostra uma tela de boas-vindas com os três pontos principais (clique esquerdo = painel de status, clique direito = menu completo e nada é enviado pela internet) e a opção **Não mostrar novamente**. Depois de atualizar, uma janela **Novidades desta versão** aparece uma vez por versão, com botão para abrir o changelog. Tudo em português e offline.
@@ -72,7 +73,7 @@ Requisitos: Windows 10/11 64 bits e **Python 3.13** (o `hidapi` ainda não tem p
 ```powershell
 cd arquivos
 python -m pip install -r requirements.txt
-python -X utf8 -m unittest discover -s tests -v      # 178 testes
+python -X utf8 -m unittest discover -s tests -v      # 210 testes
 python -X utf8 logi_bateria.py                       # roda a partir do código
 ```
 
@@ -82,6 +83,6 @@ Os `.ps1` do instalador precisam ficar em **UTF-8 com BOM** (o Windows PowerShel
 
 ## Versão
 
-Atual: **2.18** — controles **GameSir** (VID 3537): leitura própria, somente leitura, por USB, receptor 2.4 GHz e Bluetooth LE pareado (SAPJoy, FF7A, FFF0 e GATT 8650/865F), com retenção do último percentual durante a carga sem nível e nova seção 9 no relatório de compatibilidade (agora 12 seções). Implementado sem hardware de teste. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
+Atual: **2.19** — novas marcas com leitura própria, somente leitura: **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox** (mouses, teclados e headsets ASUS), na nova fonte **Outras marcas**, com a nova **seção 10** no relatório de compatibilidade (agora 13 seções). Implementado sem hardware de teste. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
 
 Sem garantia. Use por sua conta e risco.
