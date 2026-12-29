@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "2.19"
+APP_VERSION = "2.20"
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)          # True quando roda como .exe (PyInstaller)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -736,6 +736,7 @@ HEADSET_WORDS = ("headset", "headphone", "earphone", "g325", "fone", "earbud", "
 HEADSET_MODELS = ("fuxi", "havit h", "cloud", "arctis", "virtuoso", "void", "blackshark", "kraken", "inzone", "barracuda",
                   "astro", "maxwell", "epos", "gsp", "voip", "pulse 3d", "g pro", "g522",
                   "g533", "g535", "g633", "g635", "g733", "g930", "g933", "g935",
+                  "g435",
                   "voyager", "jabra", "audeze", "fifine", "mchose")
 KEYBOARD_WORDS = ("keyboard", "teclado", "mx keys", "mx mechanical", "k380", "k480", "k780",
                   "k270", "k350", "k400", "k750", "k800", "k360", "k230", "k520", "tkl", "g915", "g913", "g512", "g613", "g815",

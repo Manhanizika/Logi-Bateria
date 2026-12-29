@@ -668,7 +668,7 @@ class GameSirIntegracaoTest(unittest.TestCase):
         self.assertIn("GameSir Sem Nivel", ui.status_panel_key(status)[0][1])
 
     def test_versao_e_modulo(self):
-        self.assertEqual(core.APP_VERSION, "2.19")
+        self.assertEqual(core.APP_VERSION, "2.20")
         self.assertEqual(core.device_kind("GameSir Algo"), "gamepad")
         self.assertTrue(callable(gamesir.invalidate_gamesir_cache))
         self.assertTrue(callable(gamesir.gamesir_diagnose))

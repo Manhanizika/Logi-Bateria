@@ -676,6 +676,23 @@ def open_changelog():
 
 
 RELEASE_NOTES = {
+    "2.20": (
+        "Novos leitores somente leitura: HyperX Cloud Alpha Wireless, HyperX Cloud "
+        "Flight Wireless, HyperX Pulsefire Dart (0951:16e1) e Logitech G435 "
+        "LIGHTSPEED (receptor Realtek 046d:0acb).\n\n"
+        "O G435 usa o modo bootloader do receptor no máximo uma vez a cada 15 "
+        "minutos, sai do modo remoto e do bootloader mesmo em falha e mostra a "
+        "porcentagem aproximada pela tensão. O Pulsefire Dart mantém o último "
+        "nível por até 5 minutos quando o dongle não responde. O Cloud Flight "
+        "calcula a porcentagem pela tensão e o Cloud Alpha Wireless só aceita "
+        "nível entre 0 e 100%.\n\n"
+        "Também ficam registradas as confirmações em aparelho real do Logitech "
+        "G533 e do Warvank X8 via Bluetooth. O relatório de compatibilidade "
+        "continua com 13 seções e aceita leituras sem percentual (--).\n\n"
+        "Implementado a partir de protocolos públicos e validado com simulações; "
+        "os novos aparelhos ainda não foram testados em hardware real. Nenhum "
+        "perfil, firmware ou pareamento é alterado."
+    ),
     "2.19": (
         "Novas marcas com leitura própria, somente leitura: Glorious, ASUS ROG/TUF, "
         "MSI, ZOWIE, Keychron, Finalmouse (UltralightX e Starlight X) e Scyrox V12M.\n\n"
@@ -1645,6 +1662,10 @@ def invalidate_all_caches():
         invalidate_brands_cache()
     except Exception as e:
         log_error("cache marcas adicionais:", e)
+    try:
+        invalidate_hyperx_cache()
+    except Exception as e:
+        log_error("cache HyperX:", e)
 
 
 class Monitor:
@@ -4494,7 +4515,10 @@ def _probe_source(name):
             return {**safe(scan), **safe(scan_centurion)}
         return "Logitech", logi
     if transport == "hyperx":
-        return "HyperX", scan_hyperx
+        def hx():
+            invalidate_hyperx_cache()
+            return scan_hyperx()
+        return "HyperX", hx
     if transport.startswith("8bitdo"):
         return "8BitDo", scan_8bitdo
     if transport in ("jbl", "sony-usb", "sony-bt", "nintendo-bt", "razer", "corsair",

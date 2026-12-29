@@ -5,7 +5,7 @@ $script:LogiModules = @('logi_core.py', 'logi_hid.py', 'logi_hidpp.py', 'logi_bl
     'logi_8bitdo.py', 'logi_mice.py', 'logi_hidstd.py', 'logi_extra.py', 'logi_gamesir.py', 'logi_brands.py',
     'logi_compat.py',
     'logi_ui.py')
-$script:LogiVersion = '2.19'
+$script:LogiVersion = '2.20'
 $script:LogiTotalSteps = 7
 $script:LogLines = New-Object System.Collections.ArrayList
 $script:ProgFile = $null

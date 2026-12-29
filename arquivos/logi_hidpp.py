@@ -495,6 +495,10 @@ def scan():
             dev.close()
             if short_dev is not None:
                 short_dev.close()
+    try:
+        found.update(scan_g435(infos))
+    except Exception as e:
+        log("G435 falhou:", e)
     return found
 
 
@@ -716,6 +720,218 @@ def centurion_diagnose():
         finally:
             dev.close()
     return lines
+
+
+# --------------------------------------------------------------------------
+# Logitech G435 LIGHTSPEED (046d:0acb, receptor Realtek; pagina 0xFFC0)
+#
+# NAO e o receptor Holtek 046d:0adf (que fica de fora). O G435 nao fala HID++
+# nem tem canal passivo: a bateria so responde pela ponte PA do receptor em
+# modo bootloader, na feature report 6 (64 bytes). Fatos de protocolo de
+# HaloBattery / fr0styJS g435-lightspeed-battery; implementacao independente.
+# O modo bootloader silencia o audio USB por cerca de 0,8 s, por isso lemos no
+# maximo uma vez a cada 900 s (piso entre sessoes concluidas) e sempre saimos
+# do modo remoto e do bootloader, mesmo se a leitura falhar.
+# --------------------------------------------------------------------------
+
+G435_VID, G435_PID, G435_PAGE = 0x046D, 0x0ACB, 0xFFC0
+G435_NAME = "Logitech G435 LIGHTSPEED"
+G435_REPORT_ID = 0x06
+G435_FRAME_SIZE = 64
+G435_POLL_FLOOR = 900          # segundos entre sessoes completas (audio USB)
+G435_VOLTAGE_CURVE = ((4200, 100), (4100, 90), (4000, 80), (3900, 65),
+                      (3800, 50), (3750, 40), (3700, 30), (3650, 20),
+                      (3600, 10), (3500, 5), (3300, 0))
+_G435_LOCK = threading.RLock()
+_G435_STATE = {"path": None, "when": None, "level": None, "online": False}
+
+
+def g435_frame(body):
+    """Relatorio de feature de 64 bytes: conjunto de bytes + zeros ate 64."""
+    frame = bytearray(G435_FRAME_SIZE)
+    body = bytes(body)
+    frame[:len(body)] = body[:G435_FRAME_SIZE]
+    return bytes(frame)
+
+
+G435_ENTER = g435_frame([0x06, 0x01, 0x03])
+G435_EXIT = g435_frame([0x06, 0x08, 0x03])
+G435_REMOTE_ON = g435_frame([0x06, 0x04, 0x03, 0x00, 0x07, 0x50, 0x41,
+                             0x0E, 0x00, 0x02, 0xE1, 0x01])
+G435_REMOTE_OFF = g435_frame([0x06, 0x04, 0x03, 0x00, 0x07, 0x50, 0x41,
+                              0x0E, 0x00, 0x02, 0xE1, 0x00])
+G435_BATTERY = g435_frame([0x06, 0x04, 0x03, 0x00, 0x07, 0x50, 0x41,
+                           0x06, 0x00, 0x01, 0x00, 0x31])
+
+
+def g435_parse_millivolts(frame):
+    """Tensao (mV) do primeiro marcador 06 80 00, ou None.
+
+    O primeiro marcador vale mesmo se invalido: um marcador posterior nao
+    resgata uma resposta ruim. Faixa aceita: 3000..4300 mV (u16 little-endian).
+    """
+    r = bytes(frame or b"")
+    idx = r.find(b"\x06\x80\x00")
+    if idx < 0 or len(r) < idx + 5:
+        return None
+    mv = r[idx + 3] | (r[idx + 4] << 8)
+    return mv if 3000 <= mv <= 4300 else None
+
+
+def g435_volts_to_percent(mv):
+    """Curva generica de Li-ion 3,7 V do G435 (interpolacao, round bancario)."""
+    mv = int(mv)
+    if mv >= G435_VOLTAGE_CURVE[0][0]:
+        return 100
+    for index in range(1, len(G435_VOLTAGE_CURVE)):
+        low, low_pct = G435_VOLTAGE_CURVE[index]
+        high, high_pct = G435_VOLTAGE_CURVE[index - 1]
+        if mv >= low:
+            return int(round(low_pct + (high_pct - low_pct) * (mv - low)
+                             / float(high - low)))
+    return 0
+
+
+def _g435_now():
+    return time.monotonic()
+
+
+def _g435_delay(seconds):
+    time.sleep(seconds)
+
+
+def _g435_forget():
+    _G435_STATE.update(path=None, when=None, level=None, online=False)
+
+
+def invalidate_g435_cache():
+    """Esquece nivel/cache do G435 (o piso de 900 s e mantido no uso normal)."""
+    with _G435_LOCK:
+        _g435_forget()
+
+
+def _g435_send(dev, frame):
+    """send_feature_report: qualquer retorno >= 0 conta como enviado."""
+    try:
+        sent = dev.send_feature_report(frame)
+    except Exception as e:
+        log("G435: erro ao enviar feature report:", e)
+        return False
+    if sent is None or sent < 0:
+        log("G435: feature report recusado:", sent)
+        return False
+    return True
+
+
+def _g435_get(dev):
+    try:
+        return bytes(dev.get_feature_report(G435_REPORT_ID, G435_FRAME_SIZE) or b"")
+    except Exception as e:
+        log("G435: erro ao ler feature report:", e)
+        return b""
+
+
+def _g435_read(path):
+    """Sessao completa: ENTER -> 0,25 s -> drain -> REMOTE_ON -> 0,12 s ->
+    BATTERY -> le a cada 50 ms por ate 1 s -> REMOTE_OFF -> EXIT (1 retry)."""
+    dev = hid.device()
+    try:
+        dev.open_path(path)
+    except Exception as e:
+        log("G435: nao abriu a interface:", e)
+        return False, None
+    started = False
+    try:
+        if not _g435_send(dev, G435_ENTER):
+            return False, None
+        started = True
+        _g435_delay(0.25)
+        _g435_get(dev)                      # confirma o ENTER; nunca e bateria
+        try:
+            _g435_send(dev, G435_REMOTE_ON)
+            _g435_delay(0.12)
+            _g435_send(dev, G435_BATTERY)
+            deadline = _g435_now() + 1.0
+            while _g435_now() < deadline:
+                mv = g435_parse_millivolts(_g435_get(dev))
+                if mv is not None:
+                    return True, mv
+                _g435_delay(0.05)
+            log("G435: sem resposta de bateria")
+            return True, None
+        finally:
+            _g435_send(dev, G435_REMOTE_OFF)
+    finally:
+        try:
+            if started and not _g435_send(dev, G435_EXIT):
+                _g435_send(dev, G435_EXIT)
+        finally:
+            try:
+                dev.close()
+            except Exception as e:
+                log("G435: erro ao fechar:", e)
+
+
+def _g435_found():
+    if _G435_STATE["online"] and _G435_STATE["level"] is not None:
+        return {G435_NAME: (_G435_STATE["level"], False)}
+    return {}
+
+
+def scan_g435(infos=None):
+    """G435 LIGHTSPEED (046d:0acb): {nome: (pct, False)} ou {}.
+
+    O piso de 900 s entre sessoes completas vale mesmo apos uma sessao sem
+    tensao (ENTER aceito); trocar o path do receptor esquece o cache. So o
+    PID 0x0ACB e a pagina 0xFFC0 sao abertos (o Holtek 0x0ADF nunca).
+    """
+    with _G435_LOCK:
+        if infos is None:
+            try:
+                infos = hid.enumerate(G435_VID, G435_PID)
+            except Exception as e:
+                log("G435: enumeracao falhou:", e)
+                return {}
+        mine = [i for i in infos
+                if i.get("product_id") == G435_PID
+                and i.get("vendor_id", G435_VID) == G435_VID]
+        if not mine:
+            _g435_forget()
+            return {}
+        info = next((i for i in mine if i.get("usage_page") == G435_PAGE), None)
+        if info is None:
+            return {}
+        path = info.get("path")
+        if _G435_STATE["path"] is not None and _G435_STATE["path"] != path:
+            _g435_forget()
+        _G435_STATE["path"] = path
+        now = _g435_now()
+        when = _G435_STATE["when"]
+        if when is not None and now - when < G435_POLL_FLOOR:
+            log(f"G435: cache ({(now - when):.0f} s)")
+            return _g435_remembered()
+        started, mv = _g435_read(path)
+        if not started:
+            log("G435: sem sessao de bootloader; tenta no proximo ciclo")
+            return _g435_remembered()
+        _G435_STATE["online"] = mv is not None
+        if mv is not None:
+            _G435_STATE["level"] = g435_volts_to_percent(mv)
+            log(f"G435: {mv} mV -> cerca de {_G435_STATE['level']}%")
+        _G435_STATE["when"] = _g435_now()
+        return _g435_remembered()
+
+
+def _g435_remembered():
+    result = _g435_found()
+    if result:
+        PROTOCOL_NOTES[G435_NAME] = (
+            "Receptor Realtek 046d:0acb, pagina 0xFFC0 (modo bootloader); "
+            "porcentagem aproximada pela tensao, sem leitura de carga")
+        APPROX_NAMES.add(G435_NAME)
+        KNOWN_KINDS[G435_NAME] = "headset"
+        register_identity(G435_NAME, "logitech", f"{G435_PID:04x}", "usb")
+    return result
 
 
 # --------------------------------------------------------------------------

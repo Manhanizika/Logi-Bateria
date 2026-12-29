@@ -46,7 +46,8 @@ def compat_report():
     add("\n== 1) Logitech: mouses e teclados (dongle Unifying/Bolt/Lightspeed ou Bluetooth)")
     found = safe(scan)
     for n, (pct, ch) in found.items():
-        add(f"  [OK] {n}: {pct}%" + (" (carregando)" if ch else "")
+        pct_txt = "--" if pct is None else f"{pct}%"
+        add(f"  [OK] {n}: {pct_txt}" + (" (carregando)" if ch else "")
             + f"  [ícone: {KIND_LABELS[device_kind(n)]}]"
             + (f"  [{PROTOCOL_NOTES[n]}]" if n in PROTOCOL_NOTES else ""))
     if not found:
@@ -112,7 +113,8 @@ def compat_report():
     xi = safe(scan_xinput)
     for n, (pct, ch) in xi.items():
         approx = " (XInput, 4 níveis aproximados)" if n in APPROX_NAMES and n.startswith("Controle ") else " (WGI, % informado)"
-        add(f"  [OK] {n}: {pct}%" + (" (carregando)" if ch else "") + approx)
+        pct_txt = "--" if pct is None else f"{pct}%"
+        add(f"  [OK] {n}: {pct_txt}" + (" (carregando)" if ch else "") + approx)
     if not xi:
         add("  nenhum controle com bateria (com fio não tem bateria)")
 

@@ -12,7 +12,7 @@ Funciona no **Windows 10 e 11 (64 bits)**. Não precisa de conta nem de internet
 
 ## Baixar e instalar
 
-1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.19.rar`).
+1. Baixe o pacote mais recente em **[Releases](https://github.com/Manhanizika/Logi-Bateria/releases/latest)** (`LogiBateria-2.20.rar`).
 2. Extraia o RAR. A pasta principal traz só `instalar.bat`, `desinstalar.bat` e a subpasta `arquivos\`.
 3. Dê duplo clique em **`instalar.bat`** — abre um assistente gráfico com escolha da pasta de instalação, atalho no Menu Iniciar, iniciar com o Windows e abrir ao concluir. Ele instala o Python 3.13 e as bibliotecas necessárias (precisa de internet na instalação; usa `winget`/`pip`) e preserva suas preferências com backup automático.
    - Sem interface: `instalar.bat --console` (modo console em 7 passos).
@@ -31,6 +31,7 @@ O manual completo está em [`arquivos/LEIA-ME.md`](arquivos/LEIA-ME.md). Histór
 - **JBL Quantum, Sony (DualSense/DualShock 4), Nintendo (Pro Controller/Joy-Con), Razer, Corsair e SteelSeries:** leitura própria, somente leitura — **implementado, não verificado em hardware real**; podem precisar de ajuste. Envie o relatório de **Verificar compatibilidade...** se algum modelo não aparecer.
 - **Controles GameSir (VID 3537):** leitura própria, somente leitura, por USB, receptor 2.4 GHz e Bluetooth LE pareado — **implementado, não verificado em hardware real**. Atende Tarantula Pro, NovaPro/Super Nova, T4NPro, Nova/Nova 2/Nova 2 Lite/Nova Lite 2, Nova Vision, T3XS, Cyclone 3, N3S, Cyclone 2, G7 Pro, G7 Pro 8K, Cyclone Pro e G8+ pareado. O G8+ sem pareamento BLE não é lido (use cabo ou receptor USB). Enquanto o controle só informa “carregando” sem percentual, o programa mantém o último valor conhecido; se nunca houve leitura, mostra `--`. Detalhes na seção GameSir de [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md) e no relatório (seção 9).
 - **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox:** leitura própria, somente leitura, na fonte **Outras marcas** — **implementado, não verificado em hardware real**. Atende mouses Glorious, mouses/teclados/headsets ASUS, mouses e teclados MSI, ZOWIE EC-CW/DW/U2, mouses e teclados Keychron, Finalmouse UltralightX/Starlight X e Scyrox V12M. Detalhes na seção "Outras marcas" de [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md) e no relatório (seção 10).
+- **HyperX Cloud Alpha Wireless, Cloud Flight Wireless e Pulsefire Dart + Logitech G435 LIGHTSPEED:** leitura própria, somente leitura — **implementado, não verificado em hardware real**. O G435 usa o receptor Realtek `046D:0ACB` no modo bootloader no máximo uma vez a cada 15 minutos (porcentagem aproximada pela tensão, sem estado de carga; o Holtek `046D:0ADF` nunca é aberto). O Pulsefire Dart mantém o último nível por até 5 minutos sem resposta; o Cloud Flight Wireless estima a porcentagem pela tensão. Detalhes na seção 2.20 de [`arquivos/LISTA-COMPATIBILIDADE.md`](arquivos/LISTA-COMPATIBILIDADE.md). Também confirmados em aparelho real pelo usuário: Logitech **G533** e **Warvank X8 via Bluetooth**.
 - **Janela Configurações...** com navegação lateral (*Aparência*, *Dispositivos*, *Avisos*, *Atalhos*, *Preferências*, *Sobre*), tema claro/escuro automático e pré-visualização ao vivo do widget: modo compacto, tempo estimado no widget, animar carga, tamanho, ordenação (ícone, menor bateria, nome ou ordem manual), intervalo, cores, estilo das notificações, silenciar avisos, limite de aviso, horário silencioso, **Testar aviso** e, em *Dispositivos*, todas as ações por aparelho (renomear, mostrar/ocultar, ícone, testar leitura, mover para cima/baixo e limite individual) e o assistente **Meu aparelho não aparece...**. Os botões de silêncio temporário e o limite individual também ficam em *Avisos*.
 - **Avisos mais práticos:** no menu *Avisos* (e em *Configurações → Avisos*), **Silenciar por 1 hora**, **Silenciar por 8 horas** e **Silenciar até amanhã (08:00)**, além do horário silencioso opcional (padrão 22:00–07:00) que pode manter o aviso de bateria baixa. Em *Dispositivos → Meu aparelho não aparece...*, um assistente de 4 passos gera o relatório de compatibilidade para enviar na issue do projeto.
 - **Primeira execução e novidades:** a primeira abertura mostra uma tela de boas-vindas com os três pontos principais (clique esquerdo = painel de status, clique direito = menu completo e nada é enviado pela internet) e a opção **Não mostrar novamente**. Depois de atualizar, uma janela **Novidades desta versão** aparece uma vez por versão, com botão para abrir o changelog. Tudo em português e offline.
@@ -73,7 +74,7 @@ Requisitos: Windows 10/11 64 bits e **Python 3.13** (o `hidapi` ainda não tem p
 ```powershell
 cd arquivos
 python -m pip install -r requirements.txt
-python -X utf8 -m unittest discover -s tests -v      # 210 testes
+python -X utf8 -m unittest discover -s tests -v      # 268 testes
 python -X utf8 logi_bateria.py                       # roda a partir do código
 ```
 
@@ -83,6 +84,6 @@ Os `.ps1` do instalador precisam ficar em **UTF-8 com BOM** (o Windows PowerShel
 
 ## Versão
 
-Atual: **2.19** — novas marcas com leitura própria, somente leitura: **Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox** (mouses, teclados e headsets ASUS), na nova fonte **Outras marcas**, com a nova **seção 10** no relatório de compatibilidade (agora 13 seções). Implementado sem hardware de teste. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
+Atual: **2.20** — novos leitores somente leitura para **HyperX Cloud Alpha Wireless, HyperX Cloud Flight Wireless, HyperX Pulsefire Dart e Logitech G435 LIGHTSPEED**, implementados sem hardware de teste (protocolos públicos do HaloBattery, validados com simulação). O G435 respeita um piso de 15 minutos entre sessões completas e o Pulsefire Dart mantém o último nível por até 5 minutos sem resposta. Também registra as confirmações em aparelho real pelo usuário do **Logitech G533** e do **Warvank X8 via Bluetooth**. Detalhes em [`arquivos/CHANGELOG.md`](arquivos/CHANGELOG.md).
 
 Sem garantia. Use por sua conta e risco.

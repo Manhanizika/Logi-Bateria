@@ -1,5 +1,23 @@
 # Histórico de versões — Logi Bateria
 
+## 2.20 — HyperX Cloud Alpha Wireless, Cloud Flight Wireless, Pulsefire Dart e Logitech G435 LIGHTSPEED
+
+### Novos leitores HyperX (`logi_hyperx.py`, somente leitura)
+- **Cloud Alpha Wireless** (`03F0:098D` e revisões `0951:1743`/`0x1765`): coleção `0xFF43:0x0202`. Envia quadros de 31 bytes `21 BB 03` (conexão), `21 BB 0C` (carga) e `21 BB 0B` (nível `0..100`). O link `21 BB 03 01` indica desconectado e encerra a leitura; respostas não solicitadas (`21 BB 25/26/23`) são ignoradas; carga fora de `0/1` é tratada como não carregando; carga sem nível mantém o aparelho online com `--`; nível acima de 100 é recusado. Aceita resposta com report ID deslocado. **Implementado sem hardware de teste** (fatos de HaloBattery, validado com simulação).
+- **Cloud Flight Wireless** (`03F0:16C4`, `03F0:1723`, `03F0:0E90` e `0951:1749`): coleções `0xFF53` (preferida) e `0xFF90`, uso `0x0303`. Pedido de 20 bytes `21 FF 05` + zeros; resposta de 15 ou 20 bytes com tensão em big-endian nos bytes 3–4. A porcentagem é estimada pela curva de 327 pontos para 3649–3975 mV (abaixo de 3649 mV usa `round(mV × 0,00125)`; 3976–4107 mV = 100%); a partir de 4108 mV o protocolo indica carregando e o nível fica `None` (mostrado como `--`). **Implementado sem hardware de teste** (fatos de HaloBattery, validado com simulação).
+- **Pulsefire Dart** (`0951:16E1`, somente wireless; o cabo `16E2` não é tratado): coleção `0xFF00:0x0001`, com preferência pela interface 2. Heartbeat de saída de 65 bytes `00 51` + zeros; resposta `51 00 00 03 <nível> <1=carga>` (aceita report ID 0 na frente), nível `0..100`. Outros heartbeats (ex.: `51 00 02 EC 05`) são ignorados. Retém o último nível por até 300 s por `(vid, pid, path)` quando o dongle não responde (`_HYPERX_DART_CACHE`); `invalidate_hyperx_cache()` limpa esse cache. Relatório de saída curto demais é ignorado. **Implementado sem hardware de teste** (fatos de HaloBattery, validado com simulação).
+- `hyperx_diagnose()` e as seções 1 e 8 do relatório de compatibilidade agora formatam leitura sem percentual (`pct=None`) como `--`, inclusive quando há apenas o estado “carregando”.
+
+### Logitech G435 LIGHTSPEED (`logi_hidpp.py`, somente leitura)
+- Suporte ao receptor Realtek **`046D:0ACB`** na página **`0xFFC0`** (o Holtek `046D:0ADF` nunca é aberto). A sessão usa feature report `0x06` de 64 bytes: entra no modo bootloader (`06 01 03`), liga o modo remoto (`06 04 03 …`), pede a bateria (`… 06 00 01 00 31`), faz polling (até 1 s) da tensão em mV no primeiro marcador `06 80 00` (faixa 3000–4300 mV, `u16` little-endian), depois sempre envia `REMOTE_OFF` e `EXIT` (`06 08 03`, com 1 nova tentativa se o primeiro falhar) mesmo em caso de erro de leitura.
+- A porcentagem é **aproximada** (curva Li-ion de 3300 mV = 0% a 4200 mV = 100%; 3840 mV = 56%) e não há estado de carga. O primeiro marcador inválido não é resgatado por um marcador posterior.
+- **Piso de 900 s (15 min)** entre sessões completas, protegido por lock global e mantido mesmo em `invalidate_hidpp_cache()` (só esquecido por `invalidate_g435_cache()` ou troca/ausência do path do receptor). Falha ao abrir ou no primeiro `ENTER` não arma o piso; sessão aceita sem tensão arma o piso e omite o aparelho; dentro do piso, devolve o último nível conhecido sem abrir o HID. `scan()` integra `scan_g435(infos)` ao final. **Implementado sem hardware de teste** (fatos de HaloBattery, validado com simulação).
+
+### Integração, documentação e testes
+- `ui.invalidate_all_caches()` agora também chama `invalidate_hyperx_cache()`; `ui._probe_source()` para transporte `hyperx` invalida o cache HyperX antes de chamar `scan_hyperx()`. `HEADSET_MODELS` inclui `"g435"` (`device_kind` = headset).
+- **Confirmações em aparelho real pelo usuário:** Logitech **G533** (headset) e **Warvank X8 via Bluetooth** (bateria exibida pelo Windows). Registrado em `LISTA-COMPATIBILIDADE.md`, `LEIA-ME.md` e `README.md`.
+- **Testes:** novo `tests/test_v220_features.py` com 58 testes (parsers/frames HyperX e G435, leitores com HID simulado, piso de 900 s, cache do Dart, integração de `scan_hyperx`/`scan`/UI/relatórios, PIDs e guarda HID padrão). Suíte com **268 testes**. Atualizados `tests/test_v218_features.py` e `tests/test_v219_features.py` (versão 2.20), `logi_core.py`, `logi_compat.py`, `logi_ui.py`, `versao_info.txt` e `instalar_core.ps1`.
+
 ## 2.19 — Novas marcas: Glorious, ASUS ROG/TUF, MSI, ZOWIE, Keychron, Finalmouse e Scyrox
 
 ### Novo módulo `logi_brands.py` (somente leitura)

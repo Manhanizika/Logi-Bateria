@@ -5,7 +5,7 @@ import time
 import logi_hid as hid
 
 from logi_core import *  # noqa: F401,F403
-from logi_core import _as_int
+from logi_core import _as_int, _norm
 
 
 # --------------------------------------------------------------------------
@@ -120,12 +120,28 @@ HYPERX_KNOWN_PIDS |= {0x0FCC, 0x0995, 0x0795, 0x0696, 0x018B, 0x1718, 0x02CC, 0x
 HYPERX_KNOWN_PIDS |= {0x173F, 0x1740, 0x028E, 0x048E}
 HYPERX_KNOWN_PIDS |= {0x0AB5, 0x0DA0, 0x06BF}      # NGENUITY: Haste 2 Core, Haste 2 Mini, Saga Pro
 HYPERX_KNOWN_PIDS |= {0x069F, 0x03C6}              # Cloud II Core (outro ID) e Cloud Stinger 3 Wireless
+# Cloud Alpha Wireless (03f0:098d; Kingston 0951:1743/1765), Cloud Flight
+# (03f0:16c4/1723/0e90; Kingston 0951:1749) e Pulsefire Dart (0951:16e1).
+HYPERX_ALPHA_WIRELESS_PIDS = {0x03F0: (0x098D,), 0x0951: (0x1743, 0x1765)}
+HYPERX_CLOUD_FLIGHT_PIDS = {0x03F0: (0x16C4, 0x1723, 0x0E90), 0x0951: (0x1749,)}
+HYPERX_DART_VID, HYPERX_DART_PID = 0x0951, 0x16E1
+HYPERX_KNOWN_PIDS |= {0x098D, 0x1743, 0x1765, 0x16C4, 0x1723, 0x0E90, 0x1749, 0x16E1}
 HYPERX_CORE_THRESHOLDS = (3328, 3584, 3674, 3704, 3732, 3744, 3754, 3764, 3774, 3784,
                           3794, 3804, 3824, 3840, 3860, 3890, 3910, 3940, 3960, 3970)
 HYPERX_CORE_PERCENTAGES = tuple(range(5, 101, 5))
 _HYPERX_CORE_HISTORY = collections.deque(maxlen=20)
 _HYPERX_CORE_CACHE = (0.0, None)
+_HYPERX_DART_CACHE = {}
+HYPERX_DART_RETENTION = 300
 HX_TRACE = []
+
+
+def invalidate_hyperx_cache():
+    """Esquece o ultimo nivel retido do Dart e o cache do Cloud Core."""
+    global _HYPERX_CORE_CACHE
+    _HYPERX_DART_CACHE.clear()
+    _HYPERX_CORE_HISTORY.clear()
+    _HYPERX_CORE_CACHE = (0.0, None)
 
 
 def _hx_note(text):
@@ -570,6 +586,22 @@ def scan_hyperx():
     name = "HyperX Pulsefire Haste Wireless"
     _hx_put(found, name, _hx_haste1(infos, name))
 
+    # Cloud Alpha Wireless (03f0:098d; Kingston 0951:1743/1765)
+    name = "HyperX Cloud Alpha Wireless"
+    for vid, pids in HYPERX_ALPHA_WIRELESS_PIDS.items():
+        for pid in pids:
+            _hx_put(found, name, _hx_alpha_wireless(infos, vid, pid, name))
+
+    # Cloud Flight Wireless (03f0:16c4/1723/0e90; Kingston 0951:1749)
+    name = "HyperX Cloud Flight Wireless"
+    for vid, pids in HYPERX_CLOUD_FLIGHT_PIDS.items():
+        for pid in pids:
+            _hx_put(found, name, _hx_cloud_flight(infos, vid, pid, name))
+
+    # Pulsefire Dart (0951:16e1)
+    name = "HyperX Pulsefire Dart"
+    _hx_put(found, name, _hx_dart(infos, name))
+
     for name in found:
         register_identity(name, "hyperx", f"hyperx:{_norm(name)}", "usb")
     return found
@@ -589,7 +621,8 @@ def hyperx_diagnose():
              f"\"{i.get('product_string') or ''}\"" for i in hx]
     res = safe(scan_hyperx) or {}
     for n, (pct, ch) in res.items():
-        lines.append(f"  [OK] {n}: {pct}%" + (" (carregando)" if ch else "")
+        pct_txt = "--" if pct is None else f"{pct}%"
+        lines.append(f"  [OK] {n}: {pct_txt}" + (" (carregando)" if ch else "")
                      + f"  [ícone: {KIND_LABELS[device_kind(n)]}]")
     if not res:
         lines.append("  [--] nenhum perfil HyperX respondeu com bateria")
@@ -597,3 +630,255 @@ def hyperx_diagnose():
     return lines
 
 
+
+# --------------------------------------------------------------------------
+# Cloud Alpha Wireless (03f0:098d; Kingston 0951:1743/1765): colecao
+# FF43:0202, pedidos de saida de 31 bytes 21 BB <cmd> (03 conexao, 0C carga,
+# 0B nivel). Fatos de protocolo do HaloBattery / HeadsetControl publicos;
+# implementacao independente e somente leitura.
+# --------------------------------------------------------------------------
+
+def alpha_wireless_frame(cmd):
+    """Pedido de 31 bytes: report ID 0x21, 0xBB, comando e zeros."""
+    frame = bytearray(31)
+    frame[:3] = bytes([0x21, 0xBB, cmd & 0xFF])
+    return bytes(frame)
+
+
+def parse_alpha_wireless_link(reply):
+    """21 BB 03: None se nao for a resposta; True conectado, False desconectado."""
+    r = bytes(reply or b"")
+    if len(r) < 4 or r[:3] != b"\x21\xbb\x03":
+        return None
+    return r[3] != 0x01
+
+
+def parse_alpha_wireless_charging(reply):
+    """21 BB 0C <0/1>: True/False; None se ausente ou valor desconhecido."""
+    r = bytes(reply or b"")
+    if len(r) < 4 or r[:3] != b"\x21\xbb\x0c":
+        return None
+    if r[3] == 1:
+        return True
+    if r[3] == 0:
+        return False
+    return None
+
+
+def parse_alpha_wireless_level(reply):
+    """21 BB 0B <0..100>: nivel em %, ou None."""
+    r = bytes(reply or b"")
+    if len(r) < 4 or r[:3] != b"\x21\xbb\x0b":
+        return None
+    return r[3] if 0 <= r[3] <= 100 else None
+
+
+# Curva de tensao do Cloud Flight (3650..3975 mV -> 5..100%), transcrita da
+# referencia publica (HaloBattery, derivada de HeadsetControl/HyperHeadset).
+HYPERX_FLIGHT_CURVE = bytes([5,5,5,5,5,5,5,5,5,6,6,6,6,6,6,7,7,7,7,7,8,8,8,8,8,9,9,9,9,10,10,10,10,11,11,11,12,12,12,12,13,13,13,14,14,14,15,15,15,16,16,16,17,17,17,18,18,18,19,19,19,20,20,21,21,21,22,22,22,23,23,24,24,24,25,25,26,26,26,27,27,28,28,28,29,29,30,30,30,31,31,32,32,32,33,33,34,34,34,35,35,36,36,37,37,37,38,38,39,39,39,40,40,41,41,41,42,42,43,43,43,44,44,45,45,45,46,46,47,47,47,48,48,48,49,49,50,50,50,51,51,52,52,52,53,53,53,54,54,54,55,55,56,56,56,57,57,57,58,58,58,59,59,59,60,60,60,61,61,61,62,62,62,63,63,63,63,64,64,64,65,65,65,66,66,66,66,67,67,67,68,68,68,68,69,69,69,70,70,70,70,71,71,71,71,72,72,72,72,73,73,73,73,74,74,74,74,75,75,75,75,76,76,76,76,76,77,77,77,77,78,78,78,78,78,79,79,79,79,79,80,80,80,80,80,81,81,81,81,81,82,82,82,82,82,83,83,83,83,83,84,84,84,84,84,85,85,85,85,86,86,86,86,86,87,87,87,87,87,88,88,88,88,88,89,89,89,89,90,90,90,90,90,91,91,91,91,92,92,92,92,93,93,93,93,94,94,94,94,95,95,95,96,96,96,96,97,97,97,98,98,98,99,99,99,100,100])
+
+
+def hyperx_cloud_flight_percent(mv):
+    """Nivel estimado pela tensao do Cloud Flight (arredondamento bancario)."""
+    try:
+        mv = int(mv)
+    except (TypeError, ValueError):
+        return None
+    if mv >= 4108:
+        return None
+    if mv <= 3648:
+        return int(round(mv * 0.00125))
+    if mv <= 3975:
+        return HYPERX_FLIGHT_CURVE[mv - 3649]
+    return 100
+
+
+def parse_hyperx_cloud_flight(reply):
+    """Resposta de 15 ou 20 bytes: (nivel|None, carregando, mV) ou None.
+
+    A tensao em big-endian fica nos bytes 3-4. A partir de 4108 mV a referencia
+    indica carregando e nao inventa porcentagem (nivel None)."""
+    r = bytes(reply or b"")
+    if len(r) not in (15, 20):
+        return None
+    mv = (r[3] << 8) | r[4]
+    if mv >= 4108:
+        return None, True, mv
+    return hyperx_cloud_flight_percent(mv), False, mv
+
+
+def cloud_flight_request(length=20):
+    """Pedido de 20 bytes: 21 FF 05 seguido de zeros."""
+    frame = bytearray(length)
+    frame[:3] = bytes([0x21, 0xFF, 0x05])
+    return bytes(frame)
+
+
+def parse_dart_heartbeat(reply):
+    """Resposta do Pulsefire Dart: 51 00 00 03 <nivel> <1=carga> -> (pct, carga).
+
+    Aceita o report ID 0x00 na frente. Outros heartbeats (ex.: 51 00 02 EC 05)
+    nao trazem nivel e devolvem None."""
+    r = bytes(reply or b"")
+    for off in (0, 1):
+        b = r[off:]
+        if len(b) < 6 or b[0] != 0x51 or b[1] != 0x00 or b[2] != 0x00 or b[3] != 0x03:
+            continue
+        if 0 <= b[4] <= 100:
+            return b[4], b[5] == 1
+        return None
+    return None
+
+
+def dart_request():
+    """Heartbeat de saida de 65 bytes: report ID 0 + 0x51 + zeros."""
+    frame = bytearray(65)
+    frame[0], frame[1] = 0x00, 0x51
+    return bytes(frame)
+
+
+def _hx_alpha_wireless_exchange(dev, cmd, timeout=2.0):
+    """Envia 21 BB <cmd> (31 bytes) e espera a resposta 21 BB <cmd>."""
+    frame = alpha_wireless_frame(cmd)
+    try:
+        _hx_drain(dev)
+        if dev.write(frame) < 0:
+            return None
+    except OSError:
+        return None
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            r = bytes(dev.read(64, 200))
+        except OSError:
+            return None
+        if not r:
+            continue
+        if len(r) >= 3 and r[0] == 0x21 and r[1] == 0xBB and r[2] == cmd:
+            return r
+        if len(r) >= 4 and r[1] == 0x21 and r[2] == 0xBB and r[3] == cmd:
+            return r[1:]
+    return None
+
+
+def _hx_alpha_wireless(infos, vid, pid, name):
+    """Cloud Alpha Wireless: conexao (21 BB 03), carga (0C) e nivel (0B)."""
+    rows = _hx_match(infos, vid, (pid,), 0xFF43, 0x0202)
+    for info in rows:
+        opened = _hyperx_open(info)
+        if not opened:
+            continue
+        dev, sizes = opened
+        try:
+            link = _hx_alpha_wireless_exchange(dev, 0x03)
+            connected = parse_alpha_wireless_link(link) if link is not None else None
+            if connected is False:
+                _hx_note(f"{name}: desconectado (21 BB 03 01)")
+                return None
+            if connected is None:
+                _hx_note(f"{name}: sem resposta de conexao")
+                continue
+            time.sleep(0.012)
+            charge_reply = _hx_alpha_wireless_exchange(dev, 0x0C)
+            charging = parse_alpha_wireless_charging(charge_reply)
+            time.sleep(0.012)
+            level_reply = _hx_alpha_wireless_exchange(dev, 0x0B)
+            level = parse_alpha_wireless_level(level_reply) if level_reply is not None else None
+            if level is None and charging is not True:
+                _hx_note(f"{name}: conectado, sem nivel valido (carga {charging})")
+                return None
+            _hx_note(f"{name}: nivel {level if level is not None else '--'}% carga {bool(charging)}")
+            return level, bool(charging)
+        finally:
+            dev.close()
+    return None
+
+
+def _hx_cloud_flight(infos, vid, pid, name):
+    """Cloud Flight: 21 FF 05 (20 bytes) -> resposta de 15/20 bytes com mV em 3-4."""
+    rows = _hx_match(infos, vid, (pid,), None, 0x0303)
+    rows = [i for i in rows if i["usage_page"] in (0xFF53, 0xFF90)]
+    if not rows:
+        return None
+    rows.sort(key=lambda i: (i["usage_page"] != 0xFF53, i.get("interface_number") or 0))
+    req = cloud_flight_request(20)
+    for info in rows:
+        opened = _hyperx_open(info)
+        if not opened:
+            continue
+        dev, sizes = opened
+        try:
+            _hx_drain(dev)
+            try:
+                if dev.write(req) < 0:
+                    continue
+            except OSError:
+                continue
+            end = time.time() + 2.0
+            while time.time() < end:
+                try:
+                    r = bytes(dev.read(20, 200))
+                except OSError:
+                    break
+                parsed = parse_hyperx_cloud_flight(r) if r else None
+                if parsed is not None:
+                    pct, charging, mv = parsed
+                    _hx_note(f"{name}: {mv} mV -> "
+                             + ("carregando (nivel indisponivel)" if charging else f"{pct}%"))
+                    return pct, charging
+        finally:
+            dev.close()
+    _hx_note(f"{name}: sem resposta valida")
+    return None
+
+
+def _hx_dart(infos, name):
+    """Pulsefire Dart (0951:16e1): heartbeat 00 51; retem o ultimo nivel por 300 s."""
+    rows = _hx_match(infos, HYPERX_DART_VID, (HYPERX_DART_PID,), 0xFF00, 0x0001)
+    rows.sort(key=lambda i: (i.get("interface_number") != 2, i["usage"] != 0x0001))
+    req = dart_request()
+    for info in rows:
+        key = (info.get("vendor_id"), info.get("product_id"), str(info.get("path")))
+        now = time.time()
+        got = None
+        opened = _hyperx_open(info)
+        if not opened:
+            continue
+        dev, sizes = opened
+        try:
+            declared_out = (sizes.get("out") or {}).get(0)
+            if declared_out is not None and 0 < declared_out < 2:
+                _hx_note(f"{name}: relatorio de saida curto ({declared_out}); ignorado")
+                return None
+            _hx_drain(dev)
+            try:
+                if dev.write(req) < 0:
+                    _hx_note(f"{name}: envio recusado")
+                else:
+                    end = time.time() + 1.0
+                    while time.time() < end:
+                        try:
+                            r = bytes(dev.read(64, 100))
+                        except OSError:
+                            break
+                        if not r:
+                            continue
+                        parsed = parse_dart_heartbeat(r)
+                        if parsed is not None:
+                            got = parsed
+                            break
+            except OSError as e:
+                _hx_note(f"{name}: erro no heartbeat ({e})")
+        finally:
+            dev.close()
+        if got is not None:
+            _HYPERX_DART_CACHE[key] = (got[0], got[1], now)
+            _hx_note(f"{name}: nivel {got[0]}% carga {got[1]}")
+            return got
+        cached = _HYPERX_DART_CACHE.get(key)
+        if cached and now - cached[2] <= HYPERX_DART_RETENTION:
+            _hx_note(f"{name}: sem nivel agora; mantendo {cached[0]}% por ate 300 s")
+            return cached[0], cached[1]
+        _hx_note(f"{name}: sem resposta com nivel")
+        return None
+    return None

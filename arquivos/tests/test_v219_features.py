@@ -1331,7 +1331,7 @@ class OutrasMarcasIntegracaoTest(unittest.TestCase):
         self.assertEqual(ordem, sorted(ordem))
 
     def test_versao(self):
-        self.assertEqual(core.APP_VERSION, "2.19")
+        self.assertEqual(core.APP_VERSION, "2.20")
         self.assertTrue(callable(brands.scan_brands))
         self.assertTrue(callable(brands.brands_diagnose))
         self.assertTrue(callable(brands.invalidate_brands_cache))
